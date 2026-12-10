@@ -4,50 +4,8 @@ import re
 import ast
 import os
 import glob
-from sklearn.cluster import KMeans
 import numpy as np
 from scipy import stats
-import matplotlib
-
-def _source_population_colors(source_data_dir, prip_data_dir, experiment_ids):
-    """Return P-based minority/majority labels in residual order."""
-    colors_by_timestep = []
-    experiment_dirs = [
-        os.path.join(source_data_dir, str(experiment_id))
-        for experiment_id in experiment_ids
-    ]
-    for experiment_dir in experiment_dirs:
-        experiment_id = os.path.basename(experiment_dir)
-        source_files = sort_nicely([
-            os.path.join(experiment_dir, entry.name)
-            for entry in os.scandir(experiment_dir) if entry.is_file()
-        ])
-        if not source_files:
-            raise ValueError(f"No PVS files found for experiment {experiment_id}")
-
-        for timestep_id, source_file in enumerate(source_files):
-            source_values = pd.read_csv(source_file)
-            p_columns = [column for column in source_values if column.startswith("P__")]
-            if not p_columns:
-                raise ValueError(f"PVS file has no P__ columns: {source_file}")
-            p_values = source_values[p_columns].apply(pd.to_numeric, errors="raise").to_numpy(dtype=float)
-            if len(p_values) < 2:
-                raise ValueError(f"PVS file must contain at least two agents: {source_file}")
-            cluster_ids = KMeans(n_clusters=2, random_state=0, n_init=10).fit_predict(p_values)
-            cluster_sizes = np.bincount(cluster_ids, minlength=2)
-            if cluster_sizes[0] == cluster_sizes[1]:
-                centers = np.array([
-                    p_values[cluster_ids == cluster_id].mean(axis=0)
-                    for cluster_id in range(2)
-                ])
-                majority_cluster = int(np.lexsort(centers.T)[0])
-            else:
-                majority_cluster = int(np.argmax(cluster_sizes))
-            colors = np.where(cluster_ids == majority_cluster, "majority", "minority")
-            while len(colors_by_timestep) <= timestep_id:
-                colors_by_timestep.append([])
-            colors_by_timestep[timestep_id].extend(colors.tolist())
-    return colors_by_timestep
 
 def normalise_cons_time_series(sets):
     normalised = {}
@@ -90,13 +48,11 @@ def tryint(s):
         return int(s)
     except:
         return s
-
 def alphanum_key(s):
     """ Turn a string into a list of string and number chunks.
         "z23a" -> ["z", 23, "a"]
     """
     return [ tryint(c) for c in re.split('([0-9]+)', s) ]
-
 def sort_nicely(l):
     """ Sort the given list in the way that humans expect.
     """
@@ -119,12 +75,122 @@ def parse_vector_cell(cell):
         return ast.literal_eval(','.join(re.sub(r'(?<=\S)(\s+)(?=-?\S)', ',', cell).splitlines()))
     return list(cell)
 
+def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
+    """
+    Perform a rank based regression analysis on the results to see if there is a significant difference between methods over all societies
+    
+    INPUTS:
+        - A gini rows list.
+    OUTPUTS:
+        - A set of regression models that shows a relationship for the method over all society types (the "steps"). A winner is one that is significantly 
+        better than the others, 
+        and a loser is one that is significantly worse than the others. If a method is neither, then it is not significantly different from the others.
+    """
+    print("If you don't work, i will fucking kill you.")
+    # Define the lists of each method. Each method list will have name: {step1: [gini1, gini2, gini3], step2: [gini1, gini2, gini3], ...}
+    method_lists = {}
+    ## Construct a basic empty dict
+    for method in method_names:
+        method_lists[method] = {step: [] for step in range(n_steps)}
+
+    ## Now fill out that template
+    if metric_rows[0].get('gini_index') is None:
+        for row in metric_rows:
+            method = row['method']
+            step = row['step']
+            residual = row['average_residual']
+            method_lists[method][step].append(residual)
+    else:
+        for row in metric_rows:
+            method = row['method']
+            step = row['step']
+            gini = row['gini_index']
+            method_lists[method][step].append(gini)
+
+    regressions = {}
+
+    ## For each method, find the rank-based regression model over all steps. This will give us a single model for each method,
+    # which we can then compare to see if there is a significant difference between methods.
+    for method, steps in method_lists.items():
+        # Given there are ~10 steps and ~500 data points per step
+        x = []
+        y = []
+        for step, metric_list in steps.items():
+            x.extend([step] * len(metric_list))
+            y.extend(metric_list)
+
+        
+        rx = stats.rankdata(x)
+        ry = stats.rankdata(y)
+        res = stats.linregress(rx, ry)
+        print(f"Method: {method}, Slope: {res.slope}, Intercept: {res.intercept}, P-value: {res.pvalue}")
+        t_stat = res.slope / res.stderr
+        regressions[method] = {'slope': res.slope, 'intercept': res.intercept, 'pvalue': res.pvalue, 't_stat': t_stat}
+    n_samples = len(x)/len(steps)  # Average number of samples per step
+    ## Adjust according to the Bonferroni correction for multiple comparisons.
+    for method, res in regressions.items():
+        res['bonferroni_significance_level'] = 1-0.05/n_samples
+
+    ## Add cols in regressions for significance testing, where we compare the p-value to the Bonferroni corrected alpha.
+    for method, res in regressions.items():
+        res['significant_bonferroni'] = res['pvalue'] < res['bonferroni_significance_level']
+        res['significant_alpha'] = res['pvalue'] < 0.05 
+
+    ## Save for a paper trail
+    os.makedirs(output_dir, exist_ok=True)
+    pd.DataFrame(regressions).to_csv(os.path.join(output_dir, "rank_based_regression_results.csv"), index=True)
+    return regressions
+
+def friedman(dir_dict, output_dir):
+    """
+    Perform the Friedman test on the results to see if there is a significant difference between methods.
+    
+    INPUTS:
+        - A list of all "steps" considered, where each step has a list of every observation for each method.
+    
+    OUTPUT:
+        - A single value that is the p-value of the Friedman test. If this value is less than alpha (after correcting with Bonferroni), we can reject the null hypothesis that there is no difference between methods.
+
+    TODO: Make it so that we consider the Bonferroni correction for our alpha, as we are doing multiple tests (one for each step). This will reduce the chance of a Type I error (false positive)./
+
+    dir_dict is a dictionary of the form {experiment_id: (consensus_by_step, agents_by_step)}, where consensus_by_step is a dictionary of the form {method: pd.DataFrame} and agents_by_step 
+        is a list of pd.DataFrame, one for each timestep.
+    output_dir is the directory where the output files will be saved.
+    """
+
+    # Define the lists of each method.
+    method_lists = {}
+    for _, (consensus_by_step, _) in dir_dict.items():
+        for method, df in consensus_by_step.items():
+            method_lists.setdefault(method, []).append(df)
+
+    # Find a dummy agents_by_step to get the number of steps (timesteps) in the experiment. We assume that all experiments have the same number of steps.
+    agents_by_step = next(iter(dir_dict.values()))[1]
+
+    # Perform the Friedman test on each step.
+    p_values = []
+    for step in range(len(agents_by_step)):
+        step_data = [method_lists[method][step] for method in method_lists]
+        if len(step_data) > 1:
+            stat, p_value = stats.friedmanchisquare(*step_data)
+            p_values.append(p_value)
+
+    # Save the p-values to a CSV for paper trail.
+    p_values_df = pd.DataFrame(p_values)
+    p_values_path = os.path.join(output_dir, "gini_index_friedman_p_values.csv")
+    p_values_df.to_csv(p_values_path, index=False)
+
+    return np.mean(p_values)
+
+def wilcoxon()
 
 def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name, slm_reweighted_dir=None):
-    """This method computes plots-synthetic from synthetic data"""
-    # Find output_dirs/sum
+    """
+    This method computes from synthetic data
+    """
 
-    ## Something wrong here, things not being read for all runs. we also need to make sure these things are sorted as well -> cons_files_by_dir is not being sorted.
+    ## Step 1: Get a list of all output directories, and prune if any runs (a single folder within cons_dir) is missing a "step" (a society)
+    # Find output_dirs/sum
     all_cons_files = os.listdir(cons_dir)
     cons_files_by_dir = {}
     slm_files_by_dir = {}
@@ -134,10 +200,10 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         if not match:
             continue
         dir_id = match.group(1)
-        run_id = match.group(2)
         # Now add the file anyway, even if it isn't an end of line.
         cons_files_by_dir.setdefault(dir_id, [])
         cons_files_by_dir[dir_id].append(os.path.join(cons_dir, fname))
+
     if slm_reweighted_dir is not None:
         ## Add reweighted SLM if exists.
         if not os.path.isdir(slm_reweighted_dir):
@@ -146,6 +212,7 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
             match = re.search(r"DIR_([0-9]+)_RUN_([0-9]+)", fname)
             if match:
                 slm_files_by_dir.setdefault(match.group(1), []).append(os.path.join(slm_reweighted_dir, fname))
+
     # Sort: (Note, these are filenames for cons sets)
     for temp_dir_list in cons_files_by_dir.values():
         temp_dir_list = sort_nicely(
@@ -154,26 +221,27 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
     # Remove all runs that failed to complete (i.e. don't have the right number of timesteps)
     temp_dict = copy.deepcopy(cons_files_by_dir)
     for key, temp_dir_list in temp_dict.items():
+        # Also look at the SLM reweighted files
         slm_files = slm_files_by_dir.get(key, [])
         if len(temp_dir_list) != int(steps) + 1 or (
                 slm_reweighted_dir is not None and len(slm_files) != int(steps) + 1):
             del cons_files_by_dir[key]
 
-    # CAUTION: Cutting for debug
-    """
-    list_of_output_dirs = list(cons_files_by_dir.keys())[:2]
-    temp_dict = {key: cons_files_by_dir[key] for key in list_of_output_dirs}
-    cons_files_by_dir = temp_dict
-    """
-
-    ## Non-debug version:
     list_of_output_dirs = list(cons_files_by_dir.keys())
 
+    ## Step 2: For every dir we have (and a dir is a single full run of the experiment i.e. cons_dir/0/, cons_dir/1/, etc.), we want to 
+    # load all the consensus and agents data (cons_dir/number/RUN_foo_STEP_bar.csv) into a dict of dfs, and normalise them.
     # Construct dir_dict of form {dir_id: [normalised_cons, normalised_agents], ...}
+    
+    # for every dir
     dir_dict = {}
     for dir in list_of_output_dirs:
+        ## We don't need this:
+        #if not os.path.exists(dir):
+        #    os.mkdir(dir)
         agents_list = []
-        # input every single agent, place in a list of df (form: [t1_agents, t2_agents, etc.
+        # input every single agent, place in a list of df (form: [t1_agents, t2_agents, etc.). dir = some int correspodning to cons_dir/**dir**
+        # This ag_pvs and ag_prip are going to return a list len(steps) for the entire dir experiment.
         ag_pvs = glob.glob(agents_pvs_dir + str(dir) + "/" + "*PVS*")
         ag_prip = glob.glob(agents_prip_dir + str(dir) + "/" + "*PriP*")
         sorted_ag_pvs = sort_nicely(ag_pvs)
@@ -185,8 +253,17 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         pref_cols = [col for col in agents_pvs_header_df.columns if 'P__' in col]
         act_cols = [col for col in agents_pvs_header_df.columns if 'VA__' in col]
 
+        # Read in those agents whose dirs we preprocessed 
+        for i in range(0, len(sorted_ag_pvs)):
+            agents_pvs_df = pd.read_csv(sorted_ag_pvs[i])
+            agents_prip_df = pd.read_csv(sorted_ag_prip[i], usecols=["Egalitarian"])
+            agents_df = pd.concat([agents_pvs_df, agents_prip_df], axis=1, join="inner")
+            agents_list.append(agents_df)
+        
+
         # For each cons found, load into a df, store in a dict of dfs with baseline names.
         #   Manually define names as runner.py does not set them
+        # cons_files_by_dir[dir] is a list of all cons files by this dir.
         cons_run_files = sort_nicely(cons_files_by_dir[dir])
         cons_sets_parts = {}
         for run_index, cons_file in enumerate(cons_run_files):
@@ -194,10 +271,15 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
             if slm_reweighted_dir is not None:
                 slm_file = sort_nicely(slm_files_by_dir[dir])[run_index]
                 source_files.append(slm_file)
+
+            # This will be >1 iff slm_reweighted exists.
             for source_file in source_files:
                 cons_run_df = pd.read_csv(source_file)
                 if source_file != cons_file:
+                    ## so slm_reweighted...
                     cons_run_df = cons_run_df[cons_run_df["NAME"] == "SLM_REWEIGHTED"]
+                
+                # for every row, where row wil be a single consensus (for a method)
                 for _, row in cons_run_df.iterrows():
                     key = str(row["NAME"])
                     # Make a dataframe after unpacking the values from cons_pref and cons_act, append the Egalitarian pref.
@@ -206,16 +288,17 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
                         columns=pref_cols + act_cols + ["Egalitarian"],
                     )
                     cons_sets_parts.setdefault(key, []).append(cons_df)
+        
+        # Now we have all of that, we can make cons_sets that is of type dict, with key = method name, 
+        # value = df of all consensus for that method (across all runs)
+        # So cons_sets will allow us to ask for all possible consensuses for a method, where each row is a single run of that method 
+        # e.g. cons_sets["HCVA"] will be a df of all HCVA consensuses across all runs, where runs = cons_dir/0/ <all csvs here>
         cons_sets = {
             key: pd.concat(parts, ignore_index=True)
             for key, parts in cons_sets_parts.items()
         }
-        # Finally, get those agents
-        for i in range(0, len(sorted_ag_pvs)):
-            agents_pvs_df = pd.read_csv(sorted_ag_pvs[i])
-            agents_prip_df = pd.read_csv(sorted_ag_prip[i], usecols=["Egalitarian"])
-            agents_df = pd.concat([agents_pvs_df, agents_prip_df], axis=1, join="inner")
-            agents_list.append(agents_df)
+
+        ## Step 3: Normalise the cons and agents dataframes, and remove the symmetric cols (P__A__B == P__B__A) 
 
         # remove the irrelevant cols from every single df you've just sorted out. Create a list of params to use with residuals
         #  Every df will have the same cols, so we find them for one, and copy this
@@ -233,6 +316,7 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
                 symmetrical_col = "P__" + col_split[2] + "__" + col_split[1]
                 if symmetrical_col in cleaned_values_list:
                     cleaned_values_list.remove(symmetrical_col)
+
         ## Again, because every method will have the exact same col names, we just use HCVA here.
         actions_list = act_cols
         agents_cols_to_keep = cleaned_values_list + actions_list + ["Egalitarian"]
@@ -247,60 +331,3 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         normalised_agents_df = normalise_agents_time_series(agents_list)
         dir_dict[int(dir)] = [normalised_cons_sets, normalised_agents_df]
     return dir_dict
-
-def _mean_confidence_interval(values, confidence=0.95):
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    if values.size == 0:
-        return np.nan, np.nan
-    mean = values.mean()
-    if values.size == 1:
-        return mean, mean
-    margin = stats.t.ppf((1 + confidence) / 2, values.size - 1) * stats.sem(values)
-    return mean - margin, mean + margin
-
-
-def _paired_comparison(left, right, method_left, method_right, experiment_id, step):
-    differences = np.asarray(left, dtype=float) - np.asarray(right, dtype=float)
-    differences = differences[np.isfinite(differences)]
-    if differences.size == 0:
-        raise ValueError(f"No paired observations for {experiment_id}, step {step}")
-    ci_low, ci_high = _mean_confidence_interval(differences)
-    difference_std = differences.std(ddof=1) if differences.size > 1 else np.nan
-    if np.allclose(differences, 0):
-        t_statistic, t_pvalue = np.nan, 1.0
-        wilcoxon_statistic, wilcoxon_pvalue = 0.0, 1.0
-    else:
-        t_result = stats.ttest_1samp(differences, 0.0)
-        t_statistic, t_pvalue = float(t_result.statistic), float(t_result.pvalue)
-        wilcoxon_result = stats.wilcoxon(differences, zero_method="wilcox")
-        wilcoxon_statistic, wilcoxon_pvalue = float(wilcoxon_result.statistic), float(wilcoxon_result.pvalue)
-    return {
-        "experiment": experiment_id,
-        "step": step,
-        "method_left": method_left,
-        "method_right": method_right,
-        "n_pairs": int(differences.size),
-        "mean_difference_left_minus_right": float(differences.mean()),
-        "difference_ci_low": float(ci_low),
-        "difference_ci_high": float(ci_high),
-        "difference_std": float(difference_std),
-        "paired_cohens_d": float(differences.mean() / difference_std) if difference_std > 0 else np.nan,
-        "paired_t_statistic": t_statistic,
-        "paired_t_pvalue": t_pvalue,
-        "wilcoxon_statistic": wilcoxon_statistic,
-        "wilcoxon_pvalue": wilcoxon_pvalue,
-    }
-
-
-def _benjamini_hochberg(pvalues):
-    pvalues = np.asarray(pvalues, dtype=float)
-    adjusted = np.full(pvalues.shape, np.nan)
-    finite = np.isfinite(pvalues)
-    indices = np.flatnonzero(finite)
-    if indices.size == 0:
-        return adjusted
-    order = indices[np.argsort(pvalues[indices])]
-    ranked = pvalues[order] * len(order) / np.arange(1, len(order) + 1)
-    adjusted[order] = np.minimum.accumulate(ranked[::-1])[::-1].clip(0, 1)
-    return adjusted

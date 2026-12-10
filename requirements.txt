@@ -13,3 +13,5 @@ docplex
 julia
 torch
 tensorboard
+matplotlib
+matplotlib2tikz

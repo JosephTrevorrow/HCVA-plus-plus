@@ -296,7 +296,7 @@ def generate_randoms(n_values, n_actions, n_agents,  pvs_filename="default", pri
 
 if __name__ == "__main__":
     output_dir = "value_systems/Synthetic/"
-    #for run in range(500):
+    for run in range(500):
         ### Initial: agents, values, actions
         for ag in range(2, 30,1):
             generate(n_values=4, n_actions=2, n_agents=ag, sigma_prip=0.5, p_group_factor=0.5,
