@@ -75,18 +75,7 @@ def parse_vector_cell(cell):
         return ast.literal_eval(','.join(re.sub(r'(?<=\S)(\s+)(?=-?\S)', ',', cell).splitlines()))
     return list(cell)
 
-def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
-    """
-    Perform a rank based regression analysis on the results to see if there is a significant difference between methods over all societies
-    
-    INPUTS:
-        - A gini rows list.
-    OUTPUTS:
-        - A set of regression models that shows a relationship for the method over all society types (the "steps"). A winner is one that is significantly 
-        better than the others, 
-        and a loser is one that is significantly worse than the others. If a method is neither, then it is not significantly different from the others.
-    """
-    print("If you don't work, i will fucking kill you.")
+def preprocess_for_significance_testing(metric_rows, method_names, n_steps):
     # Define the lists of each method. Each method list will have name: {step1: [gini1, gini2, gini3], step2: [gini1, gini2, gini3], ...}
     method_lists = {}
     ## Construct a basic empty dict
@@ -106,6 +95,21 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
             step = row['step']
             gini = row['gini_index']
             method_lists[method][step].append(gini)
+    return method_lists
+
+def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
+    """
+    Perform a rank based regression analysis on the results to see if there is a significant difference between methods over all societies
+    
+    INPUTS:
+        - A gini rows list.
+    OUTPUTS:
+        - A set of regression models that shows a relationship for the method over all society types (the "steps"). A winner is one that is significantly 
+        better than the others, 
+        and a loser is one that is significantly worse than the others. If a method is neither, then it is not significantly different from the others.
+    """
+    # Define the lists of each method. Each method list will have name: {step1: [gini1, gini2, gini3], step2: [gini1, gini2, gini3], ...}
+    method_lists = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
 
     regressions = {}
 
@@ -113,13 +117,10 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
     # which we can then compare to see if there is a significant difference between methods.
     for method, steps in method_lists.items():
         # Given there are ~10 steps and ~500 data points per step
-        x = []
-        y = []
+        x, y = [], []
         for step, metric_list in steps.items():
             x.extend([step] * len(metric_list))
             y.extend(metric_list)
-
-        
         rx = stats.rankdata(x)
         ry = stats.rankdata(y)
         res = stats.linregress(rx, ry)
@@ -141,7 +142,7 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
     pd.DataFrame(regressions).to_csv(os.path.join(output_dir, "rank_based_regression_results.csv"), index=True)
     return regressions
 
-def friedman(dir_dict, output_dir):
+def friedman(metric_rows, method_names, n_steps, output_dir):
     """
     Perform the Friedman test on the results to see if there is a significant difference between methods.
     
@@ -151,38 +152,59 @@ def friedman(dir_dict, output_dir):
     OUTPUT:
         - A single value that is the p-value of the Friedman test. If this value is less than alpha (after correcting with Bonferroni), we can reject the null hypothesis that there is no difference between methods.
 
-    TODO: Make it so that we consider the Bonferroni correction for our alpha, as we are doing multiple tests (one for each step). This will reduce the chance of a Type I error (false positive)./
+    INPUTS:
+        - metric_rows: A list of dictionaries, each containing the metrics for a single observation.
+        - method_names: A list of the names of the methods being compared.
+        - n_steps: The number of steps in the experiment.
+        - output_dir: The directory where the output files will be saved.
 
     dir_dict is a dictionary of the form {experiment_id: (consensus_by_step, agents_by_step)}, where consensus_by_step is a dictionary of the form {method: pd.DataFrame} and agents_by_step 
         is a list of pd.DataFrame, one for each timestep.
     output_dir is the directory where the output files will be saved.
     """
-
-    # Define the lists of each method.
-    method_lists = {}
-    for _, (consensus_by_step, _) in dir_dict.items():
-        for method, df in consensus_by_step.items():
-            method_lists.setdefault(method, []).append(df)
-
-    # Find a dummy agents_by_step to get the number of steps (timesteps) in the experiment. We assume that all experiments have the same number of steps.
-    agents_by_step = next(iter(dir_dict.values()))[1]
+    method_lists = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
 
     # Perform the Friedman test on each step.
-    p_values = []
-    for step in range(len(agents_by_step)):
-        step_data = [method_lists[method][step] for method in method_lists]
+    friedmans = {}
+    for step in range(n_steps):
+        step_data = [method_lists[method][step] for method in method_names]
         if len(step_data) > 1:
             stat, p_value = stats.friedmanchisquare(*step_data)
-            p_values.append(p_value)
+            friedmans[step] = {'pvalue': p_value, 't_stat': stat}
+        else:
+            friedmans[step] = {'pvalue': None, 't_stat': None}
+    ## Save to a csv for paper trail
+    os.makedirs(output_dir, exist_ok=True)
+    pd.DataFrame(friedmans).to_csv(os.path.join(output_dir, "friedman_test_results.csv"), index=True) 
+    return friedmans
 
-    # Save the p-values to a CSV for paper trail.
-    p_values_df = pd.DataFrame(p_values)
-    p_values_path = os.path.join(output_dir, "gini_index_friedman_p_values.csv")
-    p_values_df.to_csv(p_values_path, index=False)
+def wilcoxon(metric_rows, method_names, n_steps, output_dir):
+    """
+    Perform the Wilcoxon signed-rank test on the results to see if there is a significant difference between methods.
+    
+    Wilcoxon is performed on every single pair of methods at every single step and stored.
+    INPUTS:
+        - A list of all "steps" considered, where each step has a list of every observation for each method.
+    
+    OUTPUT:
+        - A single value that is the p-value of the Wilcoxon test. If this value is less than alpha (after correcting with Bonferroni), we can reject the null hypothesis that there is no difference between methods.
+    """
+    method_lists = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
 
-    return np.mean(p_values)
+    wilcoxons = {}
+    for step in range(n_steps):
+        step_data = {method: method_lists[method][step] for method in method_names}
+        wilcoxons[step] = {}
+        for i, method1 in enumerate(method_names):
+            for j, method2 in enumerate(method_names):
+                if i < j:
+                    stat, p_value = stats.wilcoxon(step_data[method1], step_data[method2])
+                    wilcoxons[step][f"{method1}_vs_{method2}"] = {'pvalue': p_value, 't_stat': stat}
+    ## Save to a csv for paper trail
+    os.makedirs(output_dir, exist_ok=True)
+    pd.DataFrame(wilcoxons).to_csv(os.path.join(output_dir, "wilcoxon_test_results.csv"), index=True) 
+    return wilcoxons
 
-def wilcoxon()
 
 def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name, slm_reweighted_dir=None):
     """
