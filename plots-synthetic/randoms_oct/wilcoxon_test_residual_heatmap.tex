@@ -1,0 +1,115 @@
+% This file was created with matplot2tikz v0.5.4.
+\begin{tikzpicture}
+
+\definecolor{darkgray176}{RGB}{176,176,176}
+
+\begin{axis}[
+tick align=outside,
+tick pos=left,
+x grid style={darkgray176},
+xlabel={Randomly generated societies, 30 agents},
+xmin=0, xmax=1,
+xtick style={color=black},
+y dir=reverse,
+y grid style={darkgray176},
+ylabel={Method Pair},
+ymin=0, ymax=15,
+ytick style={color=black},
+ytick={0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5,12.5,13.5,14.5},
+yticklabels={
+  {(Transition Point, HCVA)},
+  {(Transition Point, PVA)},
+  {(Transition Point, Utilitarian)},
+  {(Transition Point, Egalitarian)},
+  {(Transition Point, Salas Molina et al.)},
+  {(HCVA, PVA)},
+  {(HCVA, Utilitarian)},
+  {(HCVA, Egalitarian)},
+  {(HCVA, Salas Molina et al.)},
+  {(PVA, Utilitarian)},
+  {(PVA, Egalitarian)},
+  {(PVA, Salas Molina et al.)},
+  {(Utilitarian, Egalitarian)},
+  {(Utilitarian, Salas Molina et al.)},
+  {(Egalitarian, Salas Molina et al.)}
+}
+]
+\addplot graphics [includegraphics cmd=\pgfimage,xmin=0, xmax=1, ymin=15, ymax=0] {wilcoxon_test_residual_heatmap-000.png};
+\draw (axis cs:0.5,0.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,1.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{0.191};
+\draw (axis cs:0.5,2.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,3.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,4.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,5.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,6.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,7.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,8.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{4.66e-08};
+\draw (axis cs:0.5,9.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,10.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,11.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,12.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,13.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\draw (axis cs:0.5,14.5) node[
+  scale=0.5,
+  text=white,
+  rotate=0.0
+]{1.86e-09};
+\end{axis}
+
+\end{tikzpicture}

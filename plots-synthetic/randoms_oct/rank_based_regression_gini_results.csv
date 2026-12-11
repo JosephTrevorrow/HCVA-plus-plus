@@ -1,0 +1,7 @@
+,T,SLM,HCVA,HCVA++,1,inf,SLM_REWEIGHTED
+slope,,,,,,,
+intercept,,,,,,,
+pvalue,,,,,,,
+t_stat,,,,,,,
+significant_bonferroni,False,False,False,False,False,False,False
+significant_alpha,False,False,False,False,False,False,False

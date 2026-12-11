@@ -1,0 +1,717 @@
+% This file was created with matplot2tikz v0.5.4.
+\begin{tikzpicture}
+
+\definecolor{darkgray176}{RGB}{176,176,176}
+
+\begin{axis}[
+tick align=outside,
+tick pos=left,
+x grid style={darkgray176},
+xlabel={Society Characteristics (PriP Majority / PriP Minority)},
+xmin=0, xmax=9,
+xtick style={color=black},
+xtick={0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5},
+xticklabels={11/89,22/78,33/67,44/56,55/45,66/34,77/23,88/12,100/0},
+y dir=reverse,
+y grid style={darkgray176},
+ylabel={Method Pair},
+ymin=0, ymax=15,
+ytick style={color=black},
+ytick={0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5,12.5,13.5,14.5},
+yticklabels={
+  {(Transition Point, HCVA)},
+  {(Transition Point, PVA)},
+  {(Transition Point, Utilitarian)},
+  {(Transition Point, Egalitarian)},
+  {(Transition Point, Salas Molina et al.)},
+  {(HCVA, PVA)},
+  {(HCVA, Utilitarian)},
+  {(HCVA, Egalitarian)},
+  {(HCVA, Salas Molina et al.)},
+  {(PVA, Utilitarian)},
+  {(PVA, Egalitarian)},
+  {(PVA, Salas Molina et al.)},
+  {(Utilitarian, Egalitarian)},
+  {(Utilitarian, Salas Molina et al.)},
+  {(Egalitarian, Salas Molina et al.)}
+}
+]
+\addplot graphics [includegraphics cmd=\pgfimage,xmin=0, xmax=9, ymin=15, ymax=0] {wilcoxon_test_gini_heatmap-000.png};
+\draw (axis cs:0.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.0201};
+\draw (axis cs:1.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.49e-68};
+\draw (axis cs:2.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.43e-68};
+\draw (axis cs:3.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.78e-66};
+\draw (axis cs:4.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.3e-64};
+\draw (axis cs:5.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.65e-66};
+\draw (axis cs:6.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.03e-63};
+\draw (axis cs:7.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.54e-56};
+\draw (axis cs:8.5,0.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.43e-45};
+\draw (axis cs:0.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.00106};
+\draw (axis cs:1.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.26e-09};
+\draw (axis cs:2.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.51e-22};
+\draw (axis cs:3.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.37e-48};
+\draw (axis cs:4.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.16e-54};
+\draw (axis cs:5.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.36e-65};
+\draw (axis cs:6.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.04e-65};
+\draw (axis cs:7.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.6e-67};
+\draw (axis cs:8.5,1.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.96e-68};
+\draw (axis cs:0.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.0143};
+\draw (axis cs:1.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.4e-69};
+\draw (axis cs:2.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.25e-68};
+\draw (axis cs:3.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.84e-69};
+\draw (axis cs:4.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{7.51e-70};
+\draw (axis cs:5.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{7.3e-70};
+\draw (axis cs:6.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.03e-69};
+\draw (axis cs:7.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.28e-70};
+\draw (axis cs:8.5,2.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.14e-70};
+\draw (axis cs:0.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{8.88e-23};
+\draw (axis cs:1.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:2.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:3.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:4.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:5.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:6.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:7.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:8.5,3.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.41e-70};
+\draw (axis cs:0.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.2e-13};
+\draw (axis cs:1.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.165};
+\draw (axis cs:2.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.97e-06};
+\draw (axis cs:3.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.35e-18};
+\draw (axis cs:4.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.49e-25};
+\draw (axis cs:5.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.11e-54};
+\draw (axis cs:6.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.55e-60};
+\draw (axis cs:7.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.78e-66};
+\draw (axis cs:8.5,4.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.75e-68};
+\draw (axis cs:0.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.00172};
+\draw (axis cs:1.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.82e-68};
+\draw (axis cs:2.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.55e-68};
+\draw (axis cs:3.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.33e-66};
+\draw (axis cs:4.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.73e-65};
+\draw (axis cs:5.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{9.97e-68};
+\draw (axis cs:6.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.78e-65};
+\draw (axis cs:7.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.59e-64};
+\draw (axis cs:8.5,5.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.3e-61};
+\draw (axis cs:0.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.2};
+\draw (axis cs:1.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.36e-70};
+\draw (axis cs:2.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.59e-70};
+\draw (axis cs:3.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.14e-70};
+\draw (axis cs:4.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.28e-70};
+\draw (axis cs:5.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.04e-69};
+\draw (axis cs:6.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.23e-69};
+\draw (axis cs:7.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.7e-69};
+\draw (axis cs:8.5,6.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{9.38e-70};
+\draw (axis cs:0.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.07e-23};
+\draw (axis cs:1.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.28e-49};
+\draw (axis cs:2.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.05e-69};
+\draw (axis cs:3.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.96e-70};
+\draw (axis cs:4.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.15e-70};
+\draw (axis cs:5.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.22e-70};
+\draw (axis cs:6.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.15e-70};
+\draw (axis cs:7.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:8.5,7.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.22e-70};
+\draw (axis cs:0.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.1e-12};
+\draw (axis cs:1.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.09e-68};
+\draw (axis cs:2.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.04e-68};
+\draw (axis cs:3.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.54e-66};
+\draw (axis cs:4.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.59e-66};
+\draw (axis cs:5.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.25e-68};
+\draw (axis cs:6.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.39e-67};
+\draw (axis cs:7.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.35e-67};
+\draw (axis cs:8.5,8.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.31e-68};
+\draw (axis cs:0.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.00117};
+\draw (axis cs:1.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.36e-69};
+\draw (axis cs:2.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.13e-68};
+\draw (axis cs:3.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.53e-69};
+\draw (axis cs:4.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.37e-70};
+\draw (axis cs:5.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.23e-70};
+\draw (axis cs:6.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{5.64e-70};
+\draw (axis cs:7.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.38e-70};
+\draw (axis cs:8.5,9.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.94e-70};
+\draw (axis cs:0.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.08e-20};
+\draw (axis cs:1.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:2.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:3.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:4.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:5.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:6.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:7.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:8.5,10.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.82e-70};
+\draw (axis cs:0.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.52e-14};
+\draw (axis cs:1.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.876};
+\draw (axis cs:2.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.824};
+\draw (axis cs:3.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.503};
+\draw (axis cs:4.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{0.0393};
+\draw (axis cs:5.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{8.36e-22};
+\draw (axis cs:6.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{6.35e-30};
+\draw (axis cs:7.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.38e-46};
+\draw (axis cs:8.5,11.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{7.19e-55};
+\draw (axis cs:0.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{7.02e-24};
+\draw (axis cs:1.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:2.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:3.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:4.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:5.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:6.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:7.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:8.5,12.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.29e-70};
+\draw (axis cs:0.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.55e-11};
+\draw (axis cs:1.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{4.82e-69};
+\draw (axis cs:2.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.3e-68};
+\draw (axis cs:3.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.89e-69};
+\draw (axis cs:4.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.36e-69};
+\draw (axis cs:5.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{2.87e-67};
+\draw (axis cs:6.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.62e-61};
+\draw (axis cs:7.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.66e-40};
+\draw (axis cs:8.5,13.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{1.02e-11};
+\draw (axis cs:0.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-23};
+\draw (axis cs:1.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:2.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:3.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.17e-70};
+\draw (axis cs:4.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:5.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.15e-70};
+\draw (axis cs:6.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.13e-70};
+\draw (axis cs:7.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.2e-70};
+\draw (axis cs:8.5,14.5) node[
+  scale=1.1,
+  text=white,
+  rotate=0.0
+]{3.27e-70};
+\end{axis}
+
+\end{tikzpicture}

@@ -6,6 +6,9 @@ import os
 import glob
 import numpy as np
 from scipy import stats
+from matplotlib import pyplot as plt
+import seaborn as sns
+import matplot2tikz
 
 def normalise_cons_time_series(sets):
     normalised = {}
@@ -89,13 +92,15 @@ def preprocess_for_significance_testing(metric_rows, method_names, n_steps):
             step = row['step']
             residual = row['average_residual']
             method_lists[method][step].append(residual)
+            output_tag = "residual"
     else:
         for row in metric_rows:
             method = row['method']
             step = row['step']
             gini = row['gini_index']
             method_lists[method][step].append(gini)
-    return method_lists
+            output_tag = "gini"
+    return method_lists, output_tag
 
 def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
     """
@@ -109,7 +114,7 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
         and a loser is one that is significantly worse than the others. If a method is neither, then it is not significantly different from the others.
     """
     # Define the lists of each method. Each method list will have name: {step1: [gini1, gini2, gini3], step2: [gini1, gini2, gini3], ...}
-    method_lists = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
+    method_lists, output_tag = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
 
     regressions = {}
 
@@ -124,22 +129,23 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
         rx = stats.rankdata(x)
         ry = stats.rankdata(y)
         res = stats.linregress(rx, ry)
-        print(f"Method: {method}, Slope: {res.slope}, Intercept: {res.intercept}, P-value: {res.pvalue}")
         t_stat = res.slope / res.stderr
         regressions[method] = {'slope': res.slope, 'intercept': res.intercept, 'pvalue': res.pvalue, 't_stat': t_stat}
-    n_samples = len(x)/len(steps)  # Average number of samples per step
-    ## Adjust according to the Bonferroni correction for multiple comparisons.
-    for method, res in regressions.items():
-        res['bonferroni_significance_level'] = 1-0.05/n_samples
 
-    ## Add cols in regressions for significance testing, where we compare the p-value to the Bonferroni corrected alpha.
+    # find the number of samples per step, which is the total number of samples divided by the number of steps. This is used for the Bonferroni correction
+    # The number of total samples is the number of rows in the metric_rows list divided by the number of metrics.
+    n_samples = (len(metric_rows) / len(method_names))/ n_steps
+    ## Adjust according to the Bonferroni correction for multiple comparisons.
+    bonferroni_singnificance_level = 0.05/n_samples
+    print(f"Bonferroni significance level: {bonferroni_singnificance_level}")
+    ## Add cols i regressions for significance testing, where we compare the p-value to the Bonferroni corrected alpha.
     for method, res in regressions.items():
-        res['significant_bonferroni'] = res['pvalue'] < res['bonferroni_significance_level']
+        res['significant_bonferroni'] = res['pvalue'] < bonferroni_singnificance_level
         res['significant_alpha'] = res['pvalue'] < 0.05 
 
     ## Save for a paper trail
     os.makedirs(output_dir, exist_ok=True)
-    pd.DataFrame(regressions).to_csv(os.path.join(output_dir, "rank_based_regression_results.csv"), index=True)
+    pd.DataFrame(regressions).to_csv(os.path.join(output_dir, f"rank_based_regression_{output_tag}_results.csv"), index=True)
     return regressions
 
 def friedman(metric_rows, method_names, n_steps, output_dir):
@@ -162,7 +168,7 @@ def friedman(metric_rows, method_names, n_steps, output_dir):
         is a list of pd.DataFrame, one for each timestep.
     output_dir is the directory where the output files will be saved.
     """
-    method_lists = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
+    method_lists, output_tag = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
 
     # Perform the Friedman test on each step.
     friedmans = {}
@@ -173,12 +179,21 @@ def friedman(metric_rows, method_names, n_steps, output_dir):
             friedmans[step] = {'pvalue': p_value, 't_stat': stat}
         else:
             friedmans[step] = {'pvalue': None, 't_stat': None}
+
+    ## Check for a significant difference between methods across all steps using the Bonferroni correction for multiple comparisons.
+    n_samples = (len(metric_rows) / len(method_names))/ n_steps
+    ## Adjust according to the Bonferroni correction for multiple comparisons.
+    bonferroni_singnificance_level = 0.05/n_samples
+    for method, row in friedmans.items():
+        row['significant_bonferroni'] = row['pvalue'] < bonferroni_singnificance_level
+        row['significant_alpha'] = row['pvalue'] < 0.05 
+
     ## Save to a csv for paper trail
     os.makedirs(output_dir, exist_ok=True)
-    pd.DataFrame(friedmans).to_csv(os.path.join(output_dir, "friedman_test_results.csv"), index=True) 
+    pd.DataFrame(friedmans).to_csv(os.path.join(output_dir, f"friedman_test_{output_tag}_results.csv"), index=True) 
     return friedmans
 
-def wilcoxon(metric_rows, method_names, n_steps, output_dir):
+def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     """
     Perform the Wilcoxon signed-rank test on the results to see if there is a significant difference between methods.
     
@@ -189,7 +204,7 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir):
     OUTPUT:
         - A single value that is the p-value of the Wilcoxon test. If this value is less than alpha (after correcting with Bonferroni), we can reject the null hypothesis that there is no difference between methods.
     """
-    method_lists = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
+    method_lists, output_tag = preprocess_for_significance_testing(metric_rows, method_names, n_steps)
 
     wilcoxons = {}
     for step in range(n_steps):
@@ -199,10 +214,82 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir):
             for j, method2 in enumerate(method_names):
                 if i < j:
                     stat, p_value = stats.wilcoxon(step_data[method1], step_data[method2])
-                    wilcoxons[step][f"{method1}_vs_{method2}"] = {'pvalue': p_value, 't_stat': stat}
+                    wilcoxons[step][f"({method1}, {method2})"] = {'pvalue': p_value, 't_stat': stat}
+    ## Check for a significant difference between methods across all steps using the Bonferroni correction for multiple comparisons.
+    n_samples = (len(metric_rows) / len(method_names))/ n_steps
+    ## Adjust according to the Bonferroni correction for multiple comparisons.
+    bonferroni_singnificance_level = 0.05/n_samples
+    for step in wilcoxons.keys():
+        for method, row in wilcoxons[step].items():
+            row['significant_bonferroni'] = row['pvalue'] < bonferroni_singnificance_level
+            row['significant_alpha'] = row['pvalue'] < 0.05 
+
     ## Save to a csv for paper trail
     os.makedirs(output_dir, exist_ok=True)
-    pd.DataFrame(wilcoxons).to_csv(os.path.join(output_dir, "wilcoxon_test_results.csv"), index=True) 
+    pd.DataFrame(wilcoxons).to_csv(os.path.join(output_dir, f"wilcoxon_test_{output_tag}_results.csv"), index=True) 
+
+    ## Alternative presentation: heatmap, but X axis = steps (all steps), Y axis = method pairs (T vs SLM, T vs HCVA, etc.), and the value is the p-value. This will allow us to see which methods are significantly different from each other across all steps.
+    # Create a new dataframe with method pairs as rows and steps as columns
+    ## Exclude the irrelevant method and create one heatmap across all steps.
+    method_names = [method for method in method_names if method != "SLM"]
+    method_pairs = [
+        f"({method1}, {method2})"
+        for i, method1 in enumerate(method_names)
+        for method2 in method_names[i + 1:]
+    ]
+    # Create a df that lists the p-values for each method pair at each step, and then plot a heatmap of the p-values.
+    df = pd.DataFrame(index=method_pairs, columns=list(wilcoxons.keys()), dtype=float)
+    for step, step_results in wilcoxons.items():
+        for pair in method_pairs:
+            df.loc[pair, step] = float(step_results[pair]['pvalue'])
+
+    df.index = df.index.str.replace("SLM_REWEIGHTED", "Salas Molina et al.", regex=False)
+    df.index = df.index.str.replace("HCVA++", "PVA", regex=False)
+    df.index = df.index.str.replace("1", "Utilitarian", regex=False)
+    df.index = df.index.str.replace("inf", "Egalitarian", regex=False)
+    df.index = df.index.str.replace("T", "Transition Point", regex=False)
+    color_values = df.ge(bonferroni_singnificance_level).astype(float).where(df.notna())
+    plt.figure(figsize=(max(10, len(wilcoxons) * 1.2), max(8, len(method_pairs) * 0.4)))
+    sns.heatmap(
+        color_values, annot=df, fmt='.3g', cmap=sns.color_palette(["green", "red"], as_cmap=True),
+        vmin=0, vmax=1, cbar=False, xticklabels=xticks
+    )
+    plt.xlabel(xlabel)
+    plt.ylabel("Method Pair")
+    os.makedirs(output_dir, exist_ok=True)
+    plt.savefig(os.path.join(output_dir, f"wilcoxon_test_{output_tag}_heatmap.png"))
+    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_heatmap.tex")
+    try:
+        matplot2tikz.save(tikz_path)
+    except ValueError:
+        # Export the heatmap directly as TikZ if an artist cannot be converted.
+        def tex_label(value):
+            for char in ("\\", "_", "&", "%", "#", "$", "{", "}"):
+                value = value.replace(char, "\\" + char)
+            return value
+
+        with open(tikz_path, "w", encoding="utf-8") as tex_file:
+            tex_file.write("\\begin{tikzpicture}[font=\\small]\n")
+            for row_idx, (pair, row) in enumerate(df.iterrows()):
+                y = len(df) - row_idx - 1
+                tex_file.write(f"\\node[anchor=east] at (-0.1,{y + 0.5}) {{{tex_label(str(pair))}}};\n")
+                for col_idx, column in enumerate(df.columns):
+                    value = row[column]
+                    if pd.isna(value):
+                        continue
+                    shade = max(0, min(100, round(float(value) * 100)))
+                    tex_file.write(
+                        f"\\fill[blue!{shade}] ({col_idx},{y}) rectangle ({col_idx + 1},{y + 1});\n"
+                        f"\\draw ({col_idx},{y}) rectangle ({col_idx + 1},{y + 1});\n"
+                        f"\\node at ({col_idx + 0.5},{y + 0.5}) {{{float(value):.3g}}};\n"
+                    )
+            for col_idx, column in enumerate(df.columns):
+                tex_file.write(
+                    f"\\node[anchor=north,rotate=45] at ({col_idx + 0.5},-0.1) "
+                    f"{{{tex_label(str(column))}}};\n"
+                )
+            tex_file.write("\\end{tikzpicture}\n")
+
     return wilcoxons
 
 
