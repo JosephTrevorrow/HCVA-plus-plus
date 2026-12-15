@@ -132,12 +132,8 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
         t_stat = res.slope / res.stderr
         regressions[method] = {'slope': res.slope, 'intercept': res.intercept, 'pvalue': res.pvalue, 't_stat': t_stat}
 
-    # find the number of samples per step, which is the total number of samples divided by the number of steps. This is used for the Bonferroni correction
-    # The number of total samples is the number of rows in the metric_rows list divided by the number of metrics.
-    n_samples = (len(metric_rows) / len(method_names))/ n_steps
-    ## Adjust according to the Bonferroni correction for multiple comparisons.
-    bonferroni_singnificance_level = 0.05/n_samples
-    print(f"Bonferroni significance level: {bonferroni_singnificance_level}")
+    bonferroni_singnificance_level = 0.05/len(method_lists)
+    print(f"Regression Bonferroni significance level: {bonferroni_singnificance_level}")
     ## Add cols i regressions for significance testing, where we compare the p-value to the Bonferroni corrected alpha.
     for method, res in regressions.items():
         res['significant_bonferroni'] = res['pvalue'] < bonferroni_singnificance_level
@@ -180,10 +176,9 @@ def friedman(metric_rows, method_names, n_steps, output_dir):
         else:
             friedmans[step] = {'pvalue': None, 't_stat': None}
 
-    ## Check for a significant difference between methods across all steps using the Bonferroni correction for multiple comparisons.
-    n_samples = (len(metric_rows) / len(method_names))/ n_steps
-    ## Adjust according to the Bonferroni correction for multiple comparisons.
-    bonferroni_singnificance_level = 0.05/n_samples
+    bonferroni_singnificance_level = 0.05 / n_steps
+    print("Friedman Bonferroni significance level: ", bonferroni_singnificance_level)
+
     for method, row in friedmans.items():
         row['significant_bonferroni'] = row['pvalue'] < bonferroni_singnificance_level
         row['significant_alpha'] = row['pvalue'] < 0.05 
@@ -214,11 +209,24 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
             for j, method2 in enumerate(method_names):
                 if i < j:
                     stat, p_value = stats.wilcoxon(step_data[method1], step_data[method2])
-                    wilcoxons[step][f"({method1}, {method2})"] = {'pvalue': p_value, 't_stat': stat}
-    ## Check for a significant difference between methods across all steps using the Bonferroni correction for multiple comparisons.
-    n_samples = (len(metric_rows) / len(method_names))/ n_steps
-    ## Adjust according to the Bonferroni correction for multiple comparisons.
-    bonferroni_singnificance_level = 0.05/n_samples
+                    ## Effect size follows Kerby (2014), r = T/S where T is t statistic and S is the total rank sum.
+                    # Total rank sum is (n*n+1)/2 (all combinations of ranks, divided by 2 because we only want the positive ranks)
+                    differences = np.asarray(step_data[method1]) - np.asarray(step_data[method2])
+                    differences = differences[differences != 0]
+                    ranks = stats.rankdata(np.abs(differences))
+                    r_plus = ranks[differences > 0].sum()
+                    r_minus = ranks[differences < 0].sum()
+                    if r_plus + r_minus == 0:
+                        effect_size = 0.0
+                    else:
+                        effect_size = (r_plus - r_minus) / (r_plus + r_minus)
+                    # Find the paired mean residual diff
+                    mean_diff = np.mean(np.asarray(step_data[method1]) - np.asarray(step_data[method2]))
+                    wilcoxons[step][f"({method1}, {method2})"] = {'pvalue': p_value, 't_stat': stat, 'effect_size': effect_size, 'mean_diff': mean_diff}
+    # find bonferroni
+    n_method_pairs = len(method_names) * (len(method_names) - 1) / 2
+    bonferroni_singnificance_level = 0.05/ (n_method_pairs+n_steps)
+    print("Wilcoxon Bonferroni significance level: ", bonferroni_singnificance_level)
     for step in wilcoxons.keys():
         for method, row in wilcoxons[step].items():
             row['significant_bonferroni'] = row['pvalue'] < bonferroni_singnificance_level
@@ -249,45 +257,71 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     df.index = df.index.str.replace("inf", "Egalitarian", regex=False)
     df.index = df.index.str.replace("T", "Transition Point", regex=False)
     color_values = df.ge(bonferroni_singnificance_level).astype(float).where(df.notna())
-    plt.figure(figsize=(max(10, len(wilcoxons) * 1.2), max(8, len(method_pairs) * 0.4)))
-    sns.heatmap(
-        color_values, annot=df, fmt='.3g', cmap=sns.color_palette(["green", "red"], as_cmap=True),
-        vmin=0, vmax=1, cbar=False, xticklabels=xticks
+    print("Wilcoxon p-values: ", df)
+
+    # Keep the existing significance heatmap annotations and prepare mean differences
+    # for the second heatmap.
+    effect_size_df = pd.DataFrame(index=method_pairs, columns=list(wilcoxons.keys()), dtype=float)
+    mean_diff_df = pd.DataFrame(index=method_pairs, columns=list(wilcoxons.keys()), dtype=float)
+    for step, step_results in wilcoxons.items():
+        for pair in method_pairs:
+            effect_size_df.loc[pair, step] = step_results[pair]['effect_size'].round(3)
+            mean_diff_df.loc[pair, step] = step_results[pair]['mean_diff'].round(3)
+
+    ## PLOT 1, SIGNIFICANCE
+    # Create a matplotlib fig to put this in
+    plt.figure(figsize=(max(16, len(wilcoxons) * 2.0), max(8, len(method_pairs) * 0.4)))
+    seaborn_plot = sns.heatmap(
+        color_values, annot=effect_size_df, fmt='.3g', cmap=sns.color_palette(["#55A868","#C44E52",], as_cmap=True),
+        vmin=0, vmax=1, cbar=False, xticklabels=xticks, yticklabels=df.index
     )
-    plt.xlabel(xlabel)
-    plt.ylabel("Method Pair")
-    os.makedirs(output_dir, exist_ok=True)
-    plt.savefig(os.path.join(output_dir, f"wilcoxon_test_{output_tag}_heatmap.png"))
-    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_heatmap.tex")
+    seaborn_plot.set_xticklabels(seaborn_plot.get_xticklabels(), rotation=45, horizontalalignment='right')
+    seaborn_plot.set_yticklabels(seaborn_plot.get_yticklabels(), rotation=0, horizontalalignment='right')
+    seaborn_plot.set_title("Significance and Effect Size")
+    seaborn_plot.set_xlabel(xlabel)
+    seaborn_plot.set_ylabel("Method Pair")
+    ## Save it
+    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_sig_heatmap.tex")
+    matplot2tikz.save(tikz_path)
+
+    # Clear everything
+    seaborn_plot = None 
+    plt.clf() 
+
+    ## PLOT 2, MEAN DIFFERENCE
+    plt.figure(figsize=(max(16, len(wilcoxons) * 2.0), max(8, len(method_pairs) * 0.4)))
+    n_columns = mean_diff_df.shape[1]
+    plot_xticks = xticks if len(xticks) == n_columns else list(mean_diff_df.columns)
+    mean_diff_plot = sns.heatmap(
+        mean_diff_df, annot=True, fmt='.3g', cmap='vlag', center=0,
+        xticklabels=plot_xticks, yticklabels=False,
+    )
+    mean_diff_plot.set_title("Mean Difference")
+    mean_diff_plot.set_xlabel("")
+    mean_diff_plot.set_ylabel("")
+    ## Save it
+    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_mean_diff_heatmap.tex")
     try:
         matplot2tikz.save(tikz_path)
     except ValueError:
-        # Export the heatmap directly as TikZ if an artist cannot be converted.
+        # matplot2tikz cannot always export seaborn heatmaps. The error seems to be related to the colour palette.
+        # Export the matrix directly as a small TikZ fallback.
         def tex_label(value):
+            value = str(value)
             for char in ("\\", "_", "&", "%", "#", "$", "{", "}"):
                 value = value.replace(char, "\\" + char)
             return value
 
         with open(tikz_path, "w", encoding="utf-8") as tex_file:
             tex_file.write("\\begin{tikzpicture}[font=\\small]\n")
-            for row_idx, (pair, row) in enumerate(df.iterrows()):
-                y = len(df) - row_idx - 1
-                tex_file.write(f"\\node[anchor=east] at (-0.1,{y + 0.5}) {{{tex_label(str(pair))}}};\n")
-                for col_idx, column in enumerate(df.columns):
-                    value = row[column]
-                    if pd.isna(value):
-                        continue
-                    shade = max(0, min(100, round(float(value) * 100)))
+            for row_idx, (pair, row) in enumerate(mean_diff_df.iterrows()):
+                y = len(mean_diff_df) - row_idx - 1
+                tex_file.write(f"\\node[anchor=east] at (-0.1,{y + 0.5}) {{{tex_label(pair)}}};\n")
+                for col_idx, value in enumerate(row):
                     tex_file.write(
-                        f"\\fill[blue!{shade}] ({col_idx},{y}) rectangle ({col_idx + 1},{y + 1});\n"
-                        f"\\draw ({col_idx},{y}) rectangle ({col_idx + 1},{y + 1});\n"
-                        f"\\node at ({col_idx + 0.5},{y + 0.5}) {{{float(value):.3g}}};\n"
+                        f"\\node[draw=gray,minimum width=0.65cm,minimum height=0.65cm] "
+                        f"at ({col_idx + 0.5},{y + 0.5}) {{{tex_label(f'{value:.3g}' if pd.notna(value) else '')}}};\n"
                     )
-            for col_idx, column in enumerate(df.columns):
-                tex_file.write(
-                    f"\\node[anchor=north,rotate=45] at ({col_idx + 0.5},-0.1) "
-                    f"{{{tex_label(str(column))}}};\n"
-                )
             tex_file.write("\\end{tikzpicture}\n")
 
     return wilcoxons
