@@ -270,7 +270,7 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
 
     ## PLOT 1, SIGNIFICANCE
     # Create a matplotlib fig to put this in
-    plt.figure(figsize=(max(16, len(wilcoxons) * 2.0), max(8, len(method_pairs) * 0.4)))
+    plt.figure(figsize=(5,4))
     seaborn_plot = sns.heatmap(
         color_values, annot=effect_size_df, fmt='.3g', cmap=sns.color_palette(["#55A868","#C44E52",], as_cmap=True),
         vmin=0, vmax=1, cbar=False, xticklabels=xticks, yticklabels=df.index
@@ -289,13 +289,14 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     plt.clf() 
 
     ## PLOT 2, MEAN DIFFERENCE
-    plt.figure(figsize=(max(16, len(wilcoxons) * 2.0), max(8, len(method_pairs) * 0.4)))
+    plt.figure(figsize=(5,4))
     n_columns = mean_diff_df.shape[1]
     plot_xticks = xticks if len(xticks) == n_columns else list(mean_diff_df.columns)
     mean_diff_plot = sns.heatmap(
         mean_diff_df, annot=True, fmt='.3g', cmap='vlag', center=0,
         xticklabels=plot_xticks, yticklabels=False,
     )
+    mean_diff_plot.set_xticklabels(mean_diff_plot.get_xticklabels(), rotation=45, horizontalalignment='right')
     mean_diff_plot.set_title("Mean Difference")
     mean_diff_plot.set_xlabel("")
     mean_diff_plot.set_ylabel("")
@@ -304,26 +305,7 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     try:
         matplot2tikz.save(tikz_path)
     except ValueError:
-        # matplot2tikz cannot always export seaborn heatmaps. The error seems to be related to the colour palette.
-        # Export the matrix directly as a small TikZ fallback.
-        def tex_label(value):
-            value = str(value)
-            for char in ("\\", "_", "&", "%", "#", "$", "{", "}"):
-                value = value.replace(char, "\\" + char)
-            return value
-
-        with open(tikz_path, "w", encoding="utf-8") as tex_file:
-            tex_file.write("\\begin{tikzpicture}[font=\\small]\n")
-            for row_idx, (pair, row) in enumerate(mean_diff_df.iterrows()):
-                y = len(mean_diff_df) - row_idx - 1
-                tex_file.write(f"\\node[anchor=east] at (-0.1,{y + 0.5}) {{{tex_label(pair)}}};\n")
-                for col_idx, value in enumerate(row):
-                    tex_file.write(
-                        f"\\node[draw=gray,minimum width=0.65cm,minimum height=0.65cm] "
-                        f"at ({col_idx + 0.5},{y + 0.5}) {{{tex_label(f'{value:.3g}' if pd.notna(value) else '')}}};\n"
-                    )
-            tex_file.write("\\end{tikzpicture}\n")
-
+        plt.savefig(tikz_path.replace('.tex', '.pgf'))
     return wilcoxons
 
 
