@@ -165,10 +165,8 @@ def mLp(A, b, ps, λs, weight=False):
     v = A.shape[1]
     wps = [λ / Lp_norm(A, b, p, v) if weight else λ for λ, p in zip(λs, ps)]
     x = cp.Variable(v)
-    #print("X", v)
-    constraints = [x >= 0]
     cost = cp.sum([wp * cp.pnorm(A @ x - b, p) for wp, p in zip(wps, ps)])
-    prob = cp.Problem(cp.Minimize(cost), constraints=constraints)
+    prob = cp.Problem(cp.Minimize(cost))
     #print("mLp solving")
     #print("My ps are: ", ps)
     #import time
@@ -495,7 +493,7 @@ def aggregate_slm(P_list, J_list, w, list_of_ps, v, jlmain):
         print("Type of min:", type(np.min(np.asarray(A, dtype=float)).item()))
     # Aggregate over all principles together using the matrix
     cons, _, _, _ = mLp(A, b, ps, λs, True)
-    return list_of_ps, _, cons
+    return list_of_ps, None, cons
 
 def aggregate_inf(P_list, J_list, w, p, v):
     # Compute one aggregation using the P specified

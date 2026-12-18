@@ -135,32 +135,37 @@ def generate_ps(agent_ids, n_values, mu=0.75, p_group_factor=0.5, sigma=0.05):
             diff_norm = (diff- np.min(diff)) / (np.max(diff) - np.min(diff))
         np.clip(diff_norm, 0, 1, out=diff_norm)
         agent_ps[agent] = copy.deepcopy(diff_norm)
-    return agent_ps
+    return agent_ps, group_a, strong_vals_group_a
 
-def generate_vas(agent_ids, n_values, n_actions, va_mu, sigma=0.05):
-    """Generates action judgements for certain actions and preferences, returns as a dict of agents/vas"""
-    # Assign actions to values
-    values_list = [i for i in range(n_values)]
-    actions_list = [j for j in range(n_actions)]
-    agent_vas = defaultdict(lambda: np.empty(shape=(0,n_values)))
+def generate_vas(agent_ids, n_values, n_actions, va_mu, sigma=0.05, group_a=(), strong_a=(), coupling=0.0):
+    # Set the id for the group and which values are strong by grabbing the values in the list.
+    values = np.arange(n_values)
+    group_a = set(int(a) for a in group_a)
+    strong_a = set(int(v) for v in strong_a)
 
-    for _ in actions_list:
-        num_of_vals = rng.integers(1, len(values_list)) #Having size be None, the default, means that a scalar will be returned
-        promoted_values = rng.choice(values_list, size=int(num_of_vals), replace=False)
-        # Now we have the values the action promotes, take those, and find action judgements for every
-        # value.
+    # Add defaults 
+    h = {0: np.array([1.0 if v in strong_a else -1.0 for v in values]),
+         1: np.array([-1.0 if v in strong_a else 1.0 for v in values])}
+    
+    agent_vas = {agent: np.empty((0, n_values)) for agent in agent_ids}
+    # For every action in actions
+    for _ in range(n_actions):
+        # Find which values the action promotes
+        promoted = rng.choice(values, size=int(rng.integers(1, n_values)), replace=False)
+        # for each value, if it is promoted by the action, assign it positive, else, negative
+        shared = np.where(np.isin(values, promoted), 1.0, -1.0)
+        # dictate if the group supports the action or not.
+        stance = {0: rng.choice([-1.0, 1.0]), 1: rng.choice([-1.0, 1.0])}
         for agent in agent_ids:
-            va = np.array([])
-            for value in values_list:
-                if value in promoted_values:
-                    # Promoted, so must be closer to 1
-                    va_temp = rng.normal(va_mu, sigma)
-                else:
-                    # Demoted, so must be closer to -1
-                    va_temp = rng.normal(-va_mu, sigma)
-                va = np.append(va, copy.deepcopy(va_temp))
-            np.clip(va, -1, 1, out=va)
-            agent_vas[agent] = np.append(agent_vas[agent], [copy.deepcopy(va)], axis=0)
+            # For every agent, get their group, grp 0 is a, grp 1 is b
+            g = 0 if agent in group_a else 1
+            # motivated just checks if the agent agrees with the group they're in
+            motivated = rng.random() < coupling
+            # The direction is what the action generally is, mutiplied by the groups actions
+            # if the agent doesnt agree with the group, it thinks shared, and so it goes by default.
+            direction = stance[g] * h[g] if motivated else shared
+            va = np.clip(rng.normal(va_mu * direction, sigma), -1, 1)
+            agent_vas[agent] = np.vstack([agent_vas[agent], va])
     return agent_vas
 
 def generate_random_ps(agent_ids, n_values):
@@ -252,7 +257,7 @@ def save_prips(prips, agents_ids, filename, output_dir):
     return
 
 def generate(n_values, n_actions, n_agents, sigma_prip=0.3,p_group_factor=0.5,
-             mu_p=0.75, va_mu=0.75, sigma_p=0.05, sigma_va=0.05, maximise=True, pvs_filename="default", prip_filename="default", pvs_output_dir="", prip_output_dir="", prip_groups=False, prip_group_factor=0.5):
+             mu_p=0.75, va_mu=0.75, sigma_p=0.05, sigma_va=0.05, maximise=True, pvs_filename="default", prip_filename="default", pvs_output_dir="", prip_output_dir="", prip_groups=False, prip_group_factor=0.5, va_coupling=0.5):
     """Generates a synthetic data distribution.
     - n_values: number of values
     - n_actions: number of actions
@@ -266,10 +271,10 @@ def generate(n_values, n_actions, n_agents, sigma_prip=0.3,p_group_factor=0.5,
 
     ## Step 1: Sample from a normal distribution to find the strength of values for every agent - Generating P strength.
     # Then, convert these strengths to pairwise preferences
-    ps = generate_ps(agent_ids, n_values, mu_p, p_group_factor, sigma_p)
+    ps, group_a, strong_a = generate_ps(agent_ids, n_values, mu_p, p_group_factor, sigma_p)
     ## Step 1.2: Given the number of actions and values, randomly assign an action 1 or more values it promotes.
     # The remaining values are demoted. This can always be random.
-    vas = generate_vas(agent_ids, n_values, n_actions, va_mu, sigma_va)
+    vas = generate_vas(agent_ids, n_values, n_actions, va_mu, sigma_va, group_a, strong_a, va_coupling)
     ## Step 1.3 Given the ps and vas, save the pvs to a csv.
     pvs_dir = save_pvs(ps, vas, agent_ids, n_values, n_actions, pvs_filename, pvs_output_dir)
 
@@ -277,7 +282,7 @@ def generate(n_values, n_actions, n_agents, sigma_prip=0.3,p_group_factor=0.5,
     # the agent's residual. This consensus (when converted back to a preference) is the mean point of the normal distribution.
     if prip_groups:
         print("generating prip groupings.")
-        prips = generate_prips_groupings(agent_ids, n_values, sigma_prip, p_group_factor)
+        prips = generate_prips_groupings(agent_ids, n_values, sigma_prip, prip_group_factor)
     else:
         prips = generate_prips(agent_ids, ps, vas, pvs_dir, n_values, n_actions, sigma_prip, maximise)
     ## Step 3.1: Save prips to a csv.
@@ -298,15 +303,15 @@ if __name__ == "__main__":
     output_dir = "value_systems/Synthetic/"
     for run in range(500):
         ### Initial: agents, values, actions
-        for ag in range(2, 30,1):
-            generate(n_values=4, n_actions=2, n_agents=ag, sigma_prip=0.5, p_group_factor=0.5,
-                    mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_agents_"+str(ag), prip_filename="vary_agents_"+str(ag), pvs_output_dir=output_dir+"vary_agents/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_agents/PriP/"+str(run)+"/")
-        for val in range(2,10,1):
-            generate(n_values=val, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.5,
-                    mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_values_"+str(val), prip_filename="vary_values_"+str(val), pvs_output_dir=output_dir+"vary_vals/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_vals/PriP/"+str(run)+"/")
-        for act in range(1, 10, 1):
-            generate(n_values=4, n_actions=act, n_agents=30, sigma_prip=0.5, p_group_factor=0.5,
-                     mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_actions_" + str(act), prip_filename="vary_actions_" + str(act), pvs_output_dir=output_dir+"vary_acts/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_acts/PriP/"+str(run)+"/")
+        #for ag in range(2, 30,1):
+        #    generate(n_values=4, n_actions=2, n_agents=ag, sigma_prip=0.5, p_group_factor=0.5,
+        #            mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_agents_"+str(ag), prip_filename="vary_agents_"+str(ag), pvs_output_dir=output_dir+"vary_agents/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_agents/PriP/"+str(run)+"/")
+        #for val in range(2,10,1):
+        #    generate(n_values=val, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.5,
+        #            mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_values_"+str(val), prip_filename="vary_values_"+str(val), pvs_output_dir=output_dir+"vary_vals/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_vals/PriP/"+str(run)+"/")
+        #for act in range(1, 10, 1):
+        #    generate(n_values=4, n_actions=act, n_agents=30, sigma_prip=0.5, p_group_factor=0.5,
+        #             mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_actions_" + str(act), prip_filename="vary_actions_" + str(act), pvs_output_dir=output_dir+"vary_acts/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_acts/PriP/"+str(run)+"/")
         
         
         ## MAJ/MIN SPLIT
@@ -318,14 +323,22 @@ if __name__ == "__main__":
         ## EXTREME PVSs
         mupvamu = np.linspace(0.5, 1, 10)
         for mup_vamu in mupvamu:
-            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.5,
+            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.7,
                      mu_p=mup_vamu, va_mu=mup_vamu, maximise=True, pvs_filename="vary_mup_vamu_"+str(mup_vamu), prip_filename="vary_mup_vamu_"+str(mup_vamu), pvs_output_dir=output_dir+"vary_mup_vamu/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_mup_vamu/PriP/"+str(run)+"/")
+
+        ## HOW MUCH DO ACTIONS MATTER
+        for lam in np.linspace(0, 1, 10):
+            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.7,
+                    mu_p=0.85, va_mu=0.85, va_coupling=lam, maximise=True,
+                    pvs_filename="vary_va_coupling_"+str(lam), prip_filename="vary_va_coupling_"+str(lam),
+                    pvs_output_dir=output_dir+"vary_va_coupling/PVS/"+str(run)+"/",
+                    prip_output_dir=output_dir+"vary_va_coupling/PriP/"+str(run)+"/")
 
         ## PriP ALIGNMENT
         sigma_prips = np.linspace(0, 1, 10)
         sigma_prips = np.delete(sigma_prips, 0)
         for sigma_prip in sigma_prips:
-            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=sigma_prip, p_group_factor=0.5,
+            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=sigma_prip, p_group_factor=0.7,
                      mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_sigma_prip_"+str(sigma_prip), prip_filename="vary_sigma_prip_"+str(sigma_prip), pvs_output_dir=output_dir+"vary_sigma_prip/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_sigma_prip/PriP/"+str(run)+"/")
         
         ## What if every person is completely random?
@@ -334,7 +347,7 @@ if __name__ == "__main__":
         sigma_prips = np.linspace(0, 1, 10)
         sigma_prips = np.delete(sigma_prips, 0)
         for sigma_prip in sigma_prips:
-            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=sigma_prip, p_group_factor=0.5,
+            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=sigma_prip, p_group_factor=0.7,
                      mu_p=0.85, va_mu=0.85, maximise=False, pvs_filename="vary_sigma_prip_minimise_strategy"+str(sigma_prip), prip_filename="vary_sigma_prip_minimise_strategy"+str(sigma_prip), pvs_output_dir=output_dir+"vary_sigma_prip_minimise_strategy/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_sigma_prip_minimise_strategy/PriP/"+str(run)+"/")
 
      
@@ -342,18 +355,18 @@ if __name__ == "__main__":
         prip_grp_facts = np.linspace(0, 1, 10)
         prip_grp_facts = np.delete(prip_grp_facts, 0)
         for prip_grp_fact in prip_grp_facts:
-            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.5,
+            generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=0.5, p_group_factor=0.7,
                      mu_p=0.85, va_mu=0.85, maximise=False, pvs_filename="vary_prip_grp_fact"+str(prip_grp_fact), prip_filename="vary_prip_grp_fact"+str(prip_grp_fact), pvs_output_dir=output_dir+"vary_prip_grp_fact/PVS/"+str(run)+"/", prip_output_dir=output_dir+"vary_prip_grp_fact/PriP/"+str(run)+"/",
                      prip_groups=True, prip_group_factor=prip_grp_fact)
 
     ## Space and time complexity experiments
     ### Increase number of values/actions/agents - Can methods handle bigger matrices?
     for mult in [1, 2, 3, 4, 5]:
-        generate(n_values=4*mult, n_actions=2*mult, n_agents=30*mult, sigma_prip=0.5, p_group_factor=0.5,
+        generate(n_values=4*mult, n_actions=2*mult, n_agents=30*mult, sigma_prip=0.5, p_group_factor=0.7,
                     mu_p=0.85, va_mu=0.85, maximise=True, pvs_filename="vary_space_time_complexity_size"+str(mult), prip_filename="vary_space_time_complexity_size"+str(mult), pvs_output_dir=output_dir+"vary_space_time_complexity_size/PVS/"+str(1)+"/", prip_output_dir=output_dir+"vary_space_time_complexity_size/PriP/"+str(1)+"/")
     ### Increase the spread of values, actions, prips. - Can methods handle more extreme values?
     mus = [0.6, 0.7, 0.8, 0.9, 1]
     sigmas = [0.25, 0.2, 0.15, 0.1, 0.05]
     for mu, sigma in zip(mus, sigmas):
-        generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=sigma, p_group_factor=0.5,
+        generate(n_values=4, n_actions=2, n_agents=30, sigma_prip=sigma, p_group_factor=0.7,
                     mu_p=mu, va_mu=mu, sigma_p=sigma, sigma_va=sigma, maximise=True, pvs_filename="vary_space_time_complexity_extremes"+str(mu), prip_filename="vary_space_time_complexity_extremes"+str(mu), pvs_output_dir=output_dir+"vary_space_time_complexity_extremes/PVS/"+str(1)+"/", prip_output_dir=output_dir+"vary_space_time_complexity_extremes/PriP/"+str(1)+"/") 

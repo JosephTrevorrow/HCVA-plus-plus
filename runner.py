@@ -73,31 +73,31 @@ def run_experiment(task):
         ## T
         # We do T first because we will use the t_point for other methods
         filename_limits = "LIMITS_DIR_" + str(current_dir) + "_RUN_" + str(i) + "_" + now + "limits.csv"
-        p, u_pref, cons_pref, u_act, cons_act, t_point = find_transition_and_aggregate(P_list, J_list, w,
-                                                                                       output_dir, filename_limits,
-                                                                                       args.e, args, jlmain=_JL_MAIN)
-        print(type(cons_pref))
-        print(type(cons_act))
+        p, u_pref, cons_pref, u_act, cons_act, t_point, _sol_time = find_transition_and_aggregate(
+            P_list, J_list, w, output_dir, filename_limits, args.e, args, jlmain=_JL_MAIN)
         rows.append(["T", p, u_pref, u_act] + list(cons_pref) + list(cons_act) + [t_point, t_point, 0.5])
-        print("DONE!")
         
         ## SLM
-        p, _, cons_pref, _, cons_act, converted_principles = find_slm_and_aggregate(P_list, J_list, w, prip_df, t_point,
-                                                                                    args, jlmain=_JL_MAIN)
+        p, _, cons_pref, _, cons_act, converted_principles, _sol_time = find_slm_and_aggregate(
+            P_list, J_list, w, prip_df, t_point, args, jlmain=_JL_MAIN)
         ## Chop off half of cons_act, as output format has VA_p, and then VA_n. We are not interested in N, so we disregard
         cons_act = cons_act[:len(cons_act) // 2]
-        # NOTE: SLM vs SLM_REWEIGHTED. The only change is that the SLM baseline has the reweighting set to True. This can be found in `lp_regression/solve.py/mLp`
-        rows.append(["SLM_REWEIGHTED", p, _, _,] + list(cons_pref) + list(cons_act) + [0, converted_principles, 0, ])
+
+        rows.append(["SLM", p, _, _,] + list(cons_pref) + list(cons_act) + [0, converted_principles, 0, ])
+
         ## HCVA
-        p, u_pref, u_act, cons_pref, cons_act, con_p = find_hcva_and_aggregate(P_list, J_list, w, prip_df, args, jlmain=_JL_MAIN)
+        p, u_pref, u_act, cons_pref, cons_act, con_p, _sol_time = find_hcva_and_aggregate(
+            P_list, J_list, w, prip_df, args, jlmain=_JL_MAIN)
         # output_single(p, u_pref, u_act, cons_pref, cons_act, filename, values_list, actions_list, output_dir)
         # Convert HCVA to a preference.
         con_preference = np.log(con_p) / (2 * np.log(t_point))
         rows.append(["HCVA", p, u_pref, u_act] +list(cons_pref) + list(cons_act) + [None, con_p, con_preference])
+
         ## HCVA++
-        p, u_pref, cons_pref, u_act, cons_act, consensus_p, transition_p, consensus_preference = find_hcva_pp_and_aggregate(
-            P_list, J_list, w, prip_df, t_point, args, jlmain=_JL_MAIN)
+        p, u_pref, cons_pref, u_act, cons_act, consensus_p, transition_p, consensus_preference, _sol_time = (
+            find_hcva_pp_and_aggregate(P_list, J_list, w, prip_df, t_point, args, jlmain=_JL_MAIN))
         rows.append(["HCVA++", p, u_pref, u_act] + list(cons_pref) + list(cons_act) + [transition_p, consensus_p, consensus_preference])
+
         ## EGAL/UTIL
         baseline_ps = [1, np.inf]
         for p in baseline_ps:
@@ -174,7 +174,7 @@ if __name__ == '__main__':
         #print("looking at pvs_dir: ", pvs_dir)
         # make an output dir for this:
         pvs_name = pvs_dir.split("/")[2]
-        output_dir = "results_SLM_REWEIGHTED/"+pvs_name+"/"
+        output_dir = "results-synthetic/"+pvs_name+"/"
         os.makedirs(output_dir, exist_ok=True)
         all_dirs = sort_nicely(os.listdir(pvs_dir))
         for idx, current_dir in enumerate(all_dirs):
@@ -214,12 +214,12 @@ if __name__ == '__main__':
     julia_init()
 
     # non-parallel
-    """
-    for task in tasks:
-        run_experiment(task)
-    """
+ 
+    #for task in tasks:
+    #    run_experiment(task)
+    
     """ The parallelisation bit """
-    # 'spawn' (not the Linux default 'fork') is required: each worker boots
+       # 'spawn' (not the Linux default 'fork') is required: each worker boots
     # its own independent Julia runtime in _worker_init, and forking a
     # process that already has Julia loaded is unsupported.
     ctx = mp.get_context('spawn')

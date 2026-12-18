@@ -102,6 +102,27 @@ def preprocess_for_significance_testing(metric_rows, method_names, n_steps):
             output_tag = "gini"
     return method_lists, output_tag
 
+
+def _bonferroni_significance_level(n_tests, alpha=0.05):
+    """Return a valid Bonferroni-corrected significance level."""
+    if not isinstance(n_tests, (int, np.integer)) or n_tests < 1:
+        raise ValueError("n_tests must be a positive integer")
+    if not np.isfinite(alpha) or not 0 < alpha <= 1:
+        raise ValueError("alpha must be a finite value between 0 and 1")
+    return alpha / n_tests
+
+
+def _is_significant(pvalue, significance_level):
+    """Return whether a p-value is valid and below the significance level."""
+    if pvalue is None or significance_level is None or pvalue == "nan" or significance_level == "nan":
+        return False
+    pvalue = float(pvalue)
+    return bool(
+        np.isfinite(pvalue)
+        and 0 <= pvalue <= 1
+        and pvalue < significance_level
+    )
+
 def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
     """
     Perform a rank based regression analysis on the results to see if there is a significant difference between methods over all societies
@@ -132,16 +153,28 @@ def rank_based_regression(metric_rows, method_names, n_steps, output_dir):
         t_stat = res.slope / res.stderr
         regressions[method] = {'slope': res.slope, 'intercept': res.intercept, 'pvalue': res.pvalue, 't_stat': t_stat}
 
-    bonferroni_singnificance_level = 0.05/len(method_lists)
-    print(f"Regression Bonferroni significance level: {bonferroni_singnificance_level}")
+    bonferroni_significance_level = _bonferroni_significance_level(len(method_lists))
+    print(f"Regression Bonferroni significance level: {bonferroni_significance_level}")
     ## Add cols i regressions for significance testing, where we compare the p-value to the Bonferroni corrected alpha.
     for method, res in regressions.items():
-        res['significant_bonferroni'] = res['pvalue'] < bonferroni_singnificance_level
-        res['significant_alpha'] = res['pvalue'] < 0.05 
+        res['significant_bonferroni'] = _is_significant(res['pvalue'], bonferroni_significance_level)
+        res['significant_alpha'] = _is_significant(res['pvalue'], 0.05)
 
     ## Save for a paper trail
     os.makedirs(output_dir, exist_ok=True)
-    pd.DataFrame(regressions).to_csv(os.path.join(output_dir, f"rank_based_regression_{output_tag}_results.csv"), index=True)
+    regressions_df = pd.DataFrame(regressions).transpose()
+    regressions_df = regressions_df.astype({'slope': float, 'intercept': float, 'pvalue': float, 't_stat': float})
+    regressions_df = regressions_df.round(2)
+    regressions_df.to_csv(
+        os.path.join(output_dir, f"rank_based_regression_{output_tag}_results.csv"),
+        index=True,
+        float_format="%.2f",
+    )
+    regressions_df.to_latex(
+        os.path.join(output_dir, f"rank_based_regression_{output_tag}_results.tex"),
+        index=True,
+        float_format="%.2f",
+    )
     return regressions
 
 def friedman(metric_rows, method_names, n_steps, output_dir):
@@ -176,16 +209,34 @@ def friedman(metric_rows, method_names, n_steps, output_dir):
         else:
             friedmans[step] = {'pvalue': None, 't_stat': None}
 
-    bonferroni_singnificance_level = 0.05 / n_steps
-    print("Friedman Bonferroni significance level: ", bonferroni_singnificance_level)
+    n_friedman_tests = sum(row['pvalue'] is not None for row in friedmans.values())
+    bonferroni_significance_level = (
+        _bonferroni_significance_level(n_friedman_tests)
+        if n_friedman_tests
+        else None
+    )
+    print("Friedman Bonferroni significance level: ", bonferroni_significance_level)
 
     for method, row in friedmans.items():
-        row['significant_bonferroni'] = row['pvalue'] < bonferroni_singnificance_level
-        row['significant_alpha'] = row['pvalue'] < 0.05 
+        row['significant_bonferroni'] = _is_significant(row['pvalue'], bonferroni_significance_level)
+        row['significant_alpha'] = _is_significant(row['pvalue'], 0.05)
 
     ## Save to a csv for paper trail
     os.makedirs(output_dir, exist_ok=True)
-    pd.DataFrame(friedmans).to_csv(os.path.join(output_dir, f"friedman_test_{output_tag}_results.csv"), index=True) 
+    friedmans_df = pd.DataFrame(friedmans).transpose()
+    friedmans_df = friedmans_df.astype({'pvalue': float, 't_stat': float}).round(2)
+    # now we have transposed to convert the cols to float, transpose again to return it back to normal
+    friedmans_df = friedmans_df.transpose()
+    friedmans_df.to_csv(
+        os.path.join(output_dir, f"friedman_test_{output_tag}_results.csv"),
+        index=True,
+        float_format="%.2f",
+    )
+    friedmans_df.to_latex(
+        os.path.join(output_dir, f"friedman_test_{output_tag}_results.tex"),
+        index=True,
+        float_format="%.2f",
+    )
     return friedmans
 
 def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
@@ -209,8 +260,8 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
             for j, method2 in enumerate(method_names):
                 if i < j:
                     stat, p_value = stats.wilcoxon(step_data[method1], step_data[method2])
-                    ## Effect size follows Kerby (2014), r = T/S where T is t statistic and S is the total rank sum.
-                    # Total rank sum is (n*n+1)/2 (all combinations of ranks, divided by 2 because we only want the positive ranks)
+                    if p_value == "nan":
+                        p_value = np.nan
                     differences = np.asarray(step_data[method1]) - np.asarray(step_data[method2])
                     differences = differences[differences != 0]
                     ranks = stats.rankdata(np.abs(differences))
@@ -224,13 +275,18 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
                     mean_diff = np.mean(np.asarray(step_data[method1]) - np.asarray(step_data[method2]))
                     wilcoxons[step][f"({method1}, {method2})"] = {'pvalue': p_value, 't_stat': stat, 'effect_size': effect_size, 'mean_diff': mean_diff}
     # find bonferroni
-    n_method_pairs = len(method_names) * (len(method_names) - 1) / 2
-    bonferroni_singnificance_level = 0.05/ (n_method_pairs+n_steps)
-    print("Wilcoxon Bonferroni significance level: ", bonferroni_singnificance_level)
+    n_method_pairs = len(method_names) * (len(method_names) - 1) // 2
+    n_wilcoxon_tests = n_method_pairs * n_steps
+    bonferroni_significance_level = (
+        _bonferroni_significance_level(n_wilcoxon_tests)
+        if n_wilcoxon_tests
+        else None
+    )
+    print("Wilcoxon Bonferroni significance level: ", bonferroni_significance_level)
     for step in wilcoxons.keys():
         for method, row in wilcoxons[step].items():
-            row['significant_bonferroni'] = row['pvalue'] < bonferroni_singnificance_level
-            row['significant_alpha'] = row['pvalue'] < 0.05 
+            row['significant_bonferroni'] = _is_significant(row['pvalue'], bonferroni_significance_level)
+            row['significant_alpha'] = _is_significant(row['pvalue'], 0.05)
 
     ## Save to a csv for paper trail
     os.makedirs(output_dir, exist_ok=True)
@@ -251,12 +307,13 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
         for pair in method_pairs:
             df.loc[pair, step] = float(step_results[pair]['pvalue'])
 
-    df.index = df.index.str.replace("SLM_REWEIGHTED", "Salas Molina et al.", regex=False)
+    df.index = df.index.str.replace("SLM", "Salas Molina et al.", regex=False)
     df.index = df.index.str.replace("HCVA++", "PVA", regex=False)
     df.index = df.index.str.replace("1", "Utilitarian", regex=False)
     df.index = df.index.str.replace("inf", "Egalitarian", regex=False)
     df.index = df.index.str.replace("T", "Transition Point", regex=False)
-    color_values = df.ge(bonferroni_singnificance_level).astype(float).where(df.notna())
+    heatmap_significance_level = bonferroni_significance_level or 0.05
+    color_values = df.ge(heatmap_significance_level).astype(float).where(df.notna())
     print("Wilcoxon p-values: ", df)
 
     # Keep the existing significance heatmap annotations and prepare mean differences
@@ -265,43 +322,34 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     mean_diff_df = pd.DataFrame(index=method_pairs, columns=list(wilcoxons.keys()), dtype=float)
     for step, step_results in wilcoxons.items():
         for pair in method_pairs:
-            effect_size_df.loc[pair, step] = step_results[pair]['effect_size'].round(3)
-            mean_diff_df.loc[pair, step] = step_results[pair]['mean_diff'].round(3)
+            effect_size_df.loc[pair, step] = step_results[pair]['effect_size'].round(2)
+            mean_diff_df.loc[pair, step] = step_results[pair]['mean_diff'].round(2)
 
     ## PLOT 1, SIGNIFICANCE
     # Create a matplotlib fig to put this in
-    plt.figure(figsize=(5,4))
-    seaborn_plot = sns.heatmap(
+    fig, ax = plt.subplots(figsize=(10, 4), nrows=1, ncols=2, tight_layout=True)
+    effect_map = sns.heatmap(
         color_values, annot=effect_size_df, fmt='.3g', cmap=sns.color_palette(["#55A868","#C44E52",], as_cmap=True),
-        vmin=0, vmax=1, cbar=False, xticklabels=xticks, yticklabels=df.index
-    )
-    seaborn_plot.set_xticklabels(seaborn_plot.get_xticklabels(), rotation=45, horizontalalignment='right')
-    seaborn_plot.set_yticklabels(seaborn_plot.get_yticklabels(), rotation=0, horizontalalignment='right')
-    seaborn_plot.set_title("Significance and Effect Size")
-    seaborn_plot.set_xlabel(xlabel)
-    seaborn_plot.set_ylabel("Method Pair")
-    ## Save it
-    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_sig_heatmap.tex")
-    matplot2tikz.save(tikz_path)
-
-    # Clear everything
-    seaborn_plot = None 
-    plt.clf() 
-
+        vmin=0, vmax=1, cbar=False, xticklabels=xticks, yticklabels=df.index, ax=ax[0]
+    ).get_figure()
+    ax[0].set_xticklabels(ax[0].get_xticklabels(), rotation=45, horizontalalignment='right')
+    ax[0].set_yticklabels(ax[0].get_yticklabels(), rotation=0, horizontalalignment='right')
+    ax[0].set_title("Significance and Effect Size")
+    ax[0].set_xlabel(xlabel)
+    ax[0].set_ylabel("Method Pair")
     ## PLOT 2, MEAN DIFFERENCE
-    plt.figure(figsize=(5,4))
     n_columns = mean_diff_df.shape[1]
     plot_xticks = xticks if len(xticks) == n_columns else list(mean_diff_df.columns)
-    mean_diff_plot = sns.heatmap(
+    mean_diff_map = sns.heatmap(
         mean_diff_df, annot=True, fmt='.3g', cmap='vlag', center=0,
-        xticklabels=plot_xticks, yticklabels=False,
-    )
-    mean_diff_plot.set_xticklabels(mean_diff_plot.get_xticklabels(), rotation=45, horizontalalignment='right')
-    mean_diff_plot.set_title("Mean Difference")
-    mean_diff_plot.set_xlabel("")
-    mean_diff_plot.set_ylabel("")
+        xticklabels=plot_xticks, yticklabels=False, ax=ax[1]
+    ).get_figure()
+    ax[1].set_xticklabels(ax[1].get_xticklabels(), rotation=45, horizontalalignment='right')
+    ax[1].set_title("Mean Difference")
+    ax[1].set_xlabel(xlabel)
+    ax[1].set_ylabel("")
     ## Save it
-    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_mean_diff_heatmap.tex")
+    tikz_path = os.path.join(output_dir, f"wilcoxon_test_{output_tag}_heatmaps.tex")
     try:
         matplot2tikz.save(tikz_path)
     except ValueError:
@@ -309,7 +357,7 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     return wilcoxons
 
 
-def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name, slm_reweighted_dir=None):
+def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name):
     """
     This method computes from synthetic data
     """
@@ -318,7 +366,6 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
     # Find output_dirs/sum
     all_cons_files = os.listdir(cons_dir)
     cons_files_by_dir = {}
-    slm_files_by_dir = {}
     list_of_output_dirs = []
     for fname in all_cons_files:
         match = re.search(r"DIR_([0-9]+)_RUN_([0-9]+)", fname)
@@ -327,16 +374,7 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         dir_id = match.group(1)
         # Now add the file anyway, even if it isn't an end of line.
         cons_files_by_dir.setdefault(dir_id, [])
-        cons_files_by_dir[dir_id].append(os.path.join(cons_dir, fname))
-
-    if slm_reweighted_dir is not None:
-        ## Add reweighted SLM if exists.
-        if not os.path.isdir(slm_reweighted_dir):
-            raise FileNotFoundError(f"SLM reweighted result directory not found: {slm_reweighted_dir}")
-        for fname in os.listdir(slm_reweighted_dir):
-            match = re.search(r"DIR_([0-9]+)_RUN_([0-9]+)", fname)
-            if match:
-                slm_files_by_dir.setdefault(match.group(1), []).append(os.path.join(slm_reweighted_dir, fname))
+        cons_files_by_dir[dir_id].append(os.path.join(cons_dir, fname)
 
     # Sort: (Note, these are filenames for cons sets)
     for temp_dir_list in cons_files_by_dir.values():
@@ -346,10 +384,7 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
     # Remove all runs that failed to complete (i.e. don't have the right number of timesteps)
     temp_dict = copy.deepcopy(cons_files_by_dir)
     for key, temp_dir_list in temp_dict.items():
-        # Also look at the SLM reweighted files
-        slm_files = slm_files_by_dir.get(key, [])
-        if len(temp_dir_list) != int(steps) + 1 or (
-                slm_reweighted_dir is not None and len(slm_files) != int(steps) + 1):
+        if len(temp_dir_list) != int(steps) + 1 :
             del cons_files_by_dir[key]
 
     list_of_output_dirs = list(cons_files_by_dir.keys())
@@ -393,17 +428,9 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         cons_sets_parts = {}
         for run_index, cons_file in enumerate(cons_run_files):
             source_files = [cons_file]
-            if slm_reweighted_dir is not None:
-                slm_file = sort_nicely(slm_files_by_dir[dir])[run_index]
-                source_files.append(slm_file)
-
             # This will be >1 iff slm_reweighted exists.
             for source_file in source_files:
                 cons_run_df = pd.read_csv(source_file)
-                if source_file != cons_file:
-                    ## so slm_reweighted...
-                    cons_run_df = cons_run_df[cons_run_df["NAME"] == "SLM_REWEIGHTED"]
-                
                 # for every row, where row wil be a single consensus (for a method)
                 for _, row in cons_run_df.iterrows():
                     key = str(row["NAME"])
