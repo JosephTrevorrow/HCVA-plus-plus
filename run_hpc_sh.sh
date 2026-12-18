@@ -13,5 +13,3 @@ sbatch HPC_4.sh
 sbatch HPC_5.sh
 sbatch HPC_6.sh
 sbatch HPC_7.sh
-
-sbatch da.sh
