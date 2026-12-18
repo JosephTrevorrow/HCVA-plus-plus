@@ -1,0 +1,5 @@
+,0,1,2,3,4,5,6,7,8,9
+pvalue,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+t_stat,1475.28,1468.11,1490.84,1523.27,1537.27,1543.58,1545.8,1520.12,1525.11,1554.31
+significant_bonferroni,True,True,True,True,True,True,True,True,True,True
+significant_alpha,True,True,True,True,True,True,True,True,True,True

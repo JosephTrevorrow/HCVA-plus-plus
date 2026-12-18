@@ -87,10 +87,15 @@ def preprocess_for_significance_testing(metric_rows, method_names, n_steps):
 
     ## Now fill out that template
     if metric_rows[0].get('gini_index') is None:
+        residual_key = (
+            "average_residual"
+            if "average_residual" in metric_rows[0]
+            else "residual"
+        )
         for row in metric_rows:
             method = row['method']
             step = row['step']
-            residual = row['average_residual']
+            residual = row[residual_key]
             method_lists[method][step].append(residual)
             output_tag = "residual"
     else:
@@ -295,7 +300,7 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     ## Alternative presentation: heatmap, but X axis = steps (all steps), Y axis = method pairs (T vs SLM, T vs HCVA, etc.), and the value is the p-value. This will allow us to see which methods are significantly different from each other across all steps.
     # Create a new dataframe with method pairs as rows and steps as columns
     ## Exclude the irrelevant method and create one heatmap across all steps.
-    method_names = [method for method in method_names if method != "SLM"]
+    method_names = [method for method in method_names]
     method_pairs = [
         f"({method1}, {method2})"
         for i, method1 in enumerate(method_names)
@@ -357,6 +362,282 @@ def wilcoxon(metric_rows, method_names, n_steps, output_dir, xticks, xlabel):
     return wilcoxons
 
 
+def _compute_gini(values):
+    values = np.asarray(values, dtype=float).ravel()
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return 0.0
+    mean = values.mean()
+    if np.isclose(mean, 0.0):
+        return 0.0
+    return float(np.abs(np.subtract.outer(values, values)).mean() / (2.0 * mean))
+
+
+def plot_averages(dir_dict, output_dir, xticklabels, xlabel, ylabel, font_size, output_filename, top_y=0.5, loc_pos="best", *, metric="residual", yticks=None,):
+    """Plot per-agent residuals or per-experiment Gini indices by timestep."""
+    from matplotlib.patches import Patch
+
+    if metric not in ("residual", "gini"):
+        raise ValueError("metric must be 'residual' or 'gini'")
+
+    experiment_ids = list(dir_dict)
+    if not experiment_ids:
+        raise ValueError("dir_dict contains no experiments")
+
+    n_experiments = len(experiment_ids)
+    n_steps = len(dir_dict[experiment_ids[0]][1])
+    method_names = list(dir_dict[experiment_ids[0]][0])
+
+    if metric == "residual":
+        n_agents = dir_dict[experiment_ids[0]][1][0].shape[0]
+        if n_agents != 30:
+            raise ValueError("Expected 30 source agents for every experiment and step")
+
+    method_results = {}
+    for method in method_names:
+        if metric == "gini":
+            values = np.empty((n_experiments, n_steps), dtype=float)
+        else:
+            values = np.empty((n_experiments, n_steps, n_agents), dtype=float)
+
+        for experiment_index, experiment_id in enumerate(experiment_ids):
+            consensus_by_step, agents_by_step = dir_dict[experiment_id]
+            for timestep_id, agents_df in enumerate(agents_by_step):
+                if method not in consensus_by_step:
+                    raise ValueError(f"Missing {method} data for experiment {experiment_id}")
+
+                params = [
+                    column for column in agents_df.columns
+                    if column in consensus_by_step[method].columns
+                ]
+                params.remove("Egalitarian")
+                residuals = np.abs(
+                    agents_df[params].to_numpy(dtype=float)
+                    - consensus_by_step[method].iloc[timestep_id][params].to_numpy(dtype=float)
+                ).sum(axis=1)
+
+                if metric == "gini":
+                    values[experiment_index, timestep_id] = _compute_gini(residuals)
+                else:
+                    values[experiment_index, timestep_id] = residuals
+
+        average_by_step = (
+            values.T if metric == "gini" else values.mean(axis=0)
+        )
+        method_results[method] = {
+            "values": values,
+            "average_by_step": average_by_step,
+        }
+
+    if metric == "gini":
+        result_rows = [
+            {
+                "experiment": experiment_id,
+                "method": method,
+                "step": step,
+                "gini_index": float(result["values"][experiment_index, step]),
+            }
+            for method, result in method_results.items()
+            for experiment_index, experiment_id in enumerate(experiment_ids)
+            for step in range(n_steps)
+        ]
+        results_filename = "gini_index.csv"
+    else:
+        result_rows = [
+            {
+                "method": method,
+                "step": step,
+                "agent": agent_id,
+                "average_residual": float(average_residual),
+            }
+            for method, result in method_results.items()
+            for step in range(n_steps)
+            for agent_id, average_residual in enumerate(result["average_by_step"][step])
+        ]
+        results_filename = "per_agent_average_residuals.csv"
+
+    os.makedirs(output_dir, exist_ok=True)
+    pd.DataFrame(result_rows).to_csv(
+        os.path.join(output_dir, results_filename), index=False
+    )
+
+    significance_output_dir = os.path.join(output_dir, "average_significance/")
+
+    rank_based_regression(result_rows, method_names, n_steps, significance_output_dir)
+    friedman(result_rows, method_names, n_steps, significance_output_dir)
+    wilcoxon(result_rows, method_names, n_steps, significance_output_dir, xticks=xticklabels, xlabel=xlabel)
+
+    figure, axis = plt.subplots(figsize=(20, 10))
+    if metric == "gini":
+        axis.set_ylim(0, top_y)
+        axis.set_yticks(np.linspace(0, top_y, 11))
+    elif yticks is not None:
+        axis.set_ylim(yticks[0], yticks[-1])
+        axis.set_yticks(yticks)
+
+    method_count = len(method_results)
+    offsets = np.linspace(-0.3, 0.3, method_count) if method_count > 1 else np.array([0.0])
+    method_colours = plt.get_cmap("tab10").colors
+    legend_handles = []
+    for method_id, (method, result) in enumerate(method_results.items()):
+        positions = np.arange(1, n_steps + 1, dtype=float) + offsets[method_id]
+        distributions = [
+            result["average_by_step"][step] for step in range(n_steps)
+        ]
+        violin_parts = axis.violinplot(
+            distributions,
+            positions=positions,
+            showmeans=True,
+            showmedians=True,
+            showextrema=True,
+            points=30,
+        )
+        colour = method_colours[method_id % len(method_colours)]
+        for body in violin_parts["bodies"]:
+            body.set_facecolor(colour)
+            body.set_edgecolor(colour)
+            body.set_alpha(0.45)
+        for part_name in ("cmeans", "cmedians", "cbars", "cmins", "cmaxes"):
+            if part_name in violin_parts:
+                violin_parts[part_name].set_color(colour)
+        label = "PVA" if method == "HCVA++" else method
+        legend_handles.append(
+            Patch(facecolor=colour, edgecolor=colour, alpha=0.45, label=label)
+        )
+
+    axis.set_xticks(range(1, n_steps + 1))
+    axis.set_xticklabels(xticklabels, rotation=45, ha="right")
+    axis.set_xlabel(xlabel)
+    axis.set_ylabel("Gini index" if metric == "gini" and not ylabel else ylabel)
+    axis.legend(handles=legend_handles, loc=loc_pos)
+    axis.grid(True, axis="y", alpha=0.3)
+    figure.tight_layout()
+
+    full_output_path = os.path.join(output_dir, output_filename)
+    if metric == "gini":
+        figure.savefig(full_output_path, bbox_inches="tight")
+    matplot2tikz.clean_figure()
+    matplot2tikz.save(full_output_path.replace(".png", ".tex"))
+    if metric == "gini":
+        plt.show()
+    return figure, axis
+
+def plot_individual_residuals(dir_dict, output_dir, xticklabels, xlabel, ylabel, font_size, output_filename, top_y=0.5, loc_pos="best", *, yticks=None ):
+    """Plot and report each agent's residual by society, method, and timestep."""
+    from matplotlib.patches import Patch
+
+    experiment_ids = list(dir_dict)
+    if not experiment_ids:
+        raise ValueError("dir_dict contains no experiments")
+
+    n_experiments = len(experiment_ids)
+    n_steps = len(dir_dict[experiment_ids[0]][1])
+    method_names = list(dir_dict[experiment_ids[0]][0])
+
+    n_agents = dir_dict[experiment_ids[0]][1][0].shape[0]
+    if n_agents != 30:
+        raise ValueError("Expected 30 source agents for every experiment and step")
+
+    method_results = {}
+    for method in method_names:
+        values = np.empty((n_experiments, n_steps, n_agents), dtype=float)
+
+        for experiment_index, experiment_id in enumerate(experiment_ids):
+            consensus_by_step, agents_by_step = dir_dict[experiment_id]
+            for timestep_id, agents_df in enumerate(agents_by_step):
+                if method not in consensus_by_step:
+                    raise ValueError(f"Missing {method} data for experiment {experiment_id}")
+
+                params = [
+                    column for column in agents_df.columns
+                    if column in consensus_by_step[method].columns
+                ]
+                params.remove("Egalitarian")
+                residuals = np.abs(
+                    agents_df[params].to_numpy(dtype=float)
+                    - consensus_by_step[method].iloc[timestep_id][params].to_numpy(dtype=float)
+                ).sum(axis=1)
+
+                values[experiment_index, timestep_id] = residuals
+
+        method_results[method] = {
+            "values": values,
+        }
+
+    result_rows = [
+        {
+            "experiment": experiment_id,
+            "method": method,
+            "step": step,
+            "agent": agent_id,
+            "residual": float(residual),
+        }
+        for method, result in method_results.items()
+        for experiment_index, experiment_id in enumerate(experiment_ids)
+        for step in range(n_steps)
+        for agent_id, residual in enumerate(result["values"][experiment_index, step])
+    ]
+    results_filename = "per_agent_individual_residuals.csv"
+
+    os.makedirs(output_dir, exist_ok=True)
+    pd.DataFrame(result_rows).to_csv(
+        os.path.join(output_dir, results_filename), index=False
+    )
+
+    significance_output_dir = os.path.join(output_dir, "individual_significance/")
+
+    rank_based_regression(result_rows, method_names, n_steps, significance_output_dir)
+    friedman(result_rows, method_names, n_steps, significance_output_dir)
+    wilcoxon(result_rows, method_names, n_steps, significance_output_dir, xticks=xticklabels, xlabel=xlabel)
+
+    figure, axis = plt.subplots(figsize=(20, 10))
+    if yticks is not None:
+        axis.set_ylim(yticks[0], yticks[-1])
+        axis.set_yticks(yticks)
+
+    method_count = len(method_results)
+    offsets = np.linspace(-0.3, 0.3, method_count) if method_count > 1 else np.array([0.0])
+    method_colours = plt.get_cmap("tab10").colors
+    legend_handles = []
+    for method_id, (method, result) in enumerate(method_results.items()):
+        positions = np.arange(1, n_steps + 1, dtype=float) + offsets[method_id]
+        distributions = [
+            result["values"][:, step, :].ravel() for step in range(n_steps)
+        ]
+        violin_parts = axis.violinplot(
+            distributions,
+            positions=positions,
+            showmeans=True,
+            showmedians=True,
+            showextrema=True,
+            points=30,
+        )
+        colour = method_colours[method_id % len(method_colours)]
+        for body in violin_parts["bodies"]:
+            body.set_facecolor(colour)
+            body.set_edgecolor(colour)
+            body.set_alpha(0.45)
+        for part_name in ("cmeans", "cmedians", "cbars", "cmins", "cmaxes"):
+            if part_name in violin_parts:
+                violin_parts[part_name].set_color(colour)
+        label = "PVA" if method == "HCVA++" else method
+        legend_handles.append(
+            Patch(facecolor=colour, edgecolor=colour, alpha=0.45, label=label)
+        )
+
+    axis.set_xticks(range(1, n_steps + 1))
+    axis.set_xticklabels(xticklabels, rotation=45, ha="right")
+    axis.set_xlabel(xlabel)
+    axis.set_ylabel(ylabel)
+    axis.legend(handles=legend_handles, loc=loc_pos)
+    axis.grid(True, axis="y", alpha=0.3)
+    figure.tight_layout()
+
+    full_output_path = os.path.join(output_dir, output_filename)
+    matplot2tikz.clean_figure()
+    matplot2tikz.save(full_output_path.replace(".png", ".tex"))
+    return figure, axis
+
 def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name):
     """
     This method computes from synthetic data
@@ -374,7 +655,7 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         dir_id = match.group(1)
         # Now add the file anyway, even if it isn't an end of line.
         cons_files_by_dir.setdefault(dir_id, [])
-        cons_files_by_dir[dir_id].append(os.path.join(cons_dir, fname)
+        cons_files_by_dir[dir_id].append(os.path.join(cons_dir, fname))
 
     # Sort: (Note, these are filenames for cons sets)
     for temp_dir_list in cons_files_by_dir.values():
@@ -428,7 +709,7 @@ def plot_synth(agents_pvs_dir, agents_prip_dir, cons_dir, steps, experiment_name
         cons_sets_parts = {}
         for run_index, cons_file in enumerate(cons_run_files):
             source_files = [cons_file]
-            # This will be >1 iff slm_reweighted exists.
+            # This should always be 1.
             for source_file in source_files:
                 cons_run_df = pd.read_csv(source_file)
                 # for every row, where row wil be a single consensus (for a method)

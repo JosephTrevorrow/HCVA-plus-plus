@@ -1,0 +1,7 @@
+,slope,intercept,pvalue,t_stat,significant_bonferroni,significant_alpha
+T,-0.00,1653.29,0.96,-0.04,False,False
+SLM,0.48,854.25,0.00,31.43,True,True
+HCVA,-0.10,1821.82,0.00,-5.90,True,True
+HCVA++,0.46,898.61,0.00,29.21,True,True
+1,-0.00,1652.03,1.00,-0.00,False,False
+inf,-0.02,1677.74,0.37,-0.89,False,False
